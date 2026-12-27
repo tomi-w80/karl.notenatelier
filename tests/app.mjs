@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../app');
 const load = (f) => import(path.join(APP, 'js', f));
 const M = await load('model.js');
-const { demoSong } = await load('demo.js');
+const { choirSong, demoSong } = await load('demo.js');
 const { layout } = await load('layout.js');
 const { songMidi } = await load('midi.js');
 const { songPdf } = await load('pdf.js');
-const { loadNet } = await load('ink.js');
+const { loadNet, loadSigns } = await load('ink.js');
 const { recognize } = await load('recognize.js');
 loadNet((await load('net.js')).default);
+loadSigns((await load('net2.js')).default);
 
 let failed = 0, n = 0;
 async function test(name, fn) {
@@ -76,12 +77,132 @@ await test('Takte und Abschnitte', () => {
   M.moveSection(s, 1, 1);
   assert.equal(M.sections(s).reduce((a, x) => a + x.end - x.start, 0), s.measures.length);
 });
-await test('zehn Instrumente, Klavier mit zwei Händen', () => {
-  assert.equal(Object.keys(M.INSTRUMENTS).length, 10);
+await test('28 Instrumente, Klavier mit zwei Händen', () => {
+  assert.equal(Object.keys(M.INSTRUMENTS).length, 28);
   const s = M.newSong('x', { insts: Object.keys(M.INSTRUMENTS), bars: 2 });
   assert.deepEqual(s.parts[0].staves.map((x) => x.clef), ['treble', 'bass']);
   const L = layout(s, { width: 90 });
   assert.equal(L.systems[0].staves.length, M.allStaves(s).length);
+});
+
+// ---------- Lieder aus Version 1 ----------
+await test('Lied aus Version 1 bleibt gleich und klingt gleich', () => {
+  const alt = JSON.parse(fs.readFileSync(new URL('./daten/lied-version-1.json', import.meta.url))), s = M.validate(structuredClone(alt.song)), C = M.compile(s);
+  for (const k of ['title', 'tempo', 'measures', 'parts']) assert.deepEqual(JSON.parse(JSON.stringify(s[k])), alt.song[k], k);
+  assert.deepEqual(C.notes.map((x) => [x.t, x.dur, x.midi, s.parts.findIndex((p) => p.id === x.part)]), alt.toene);
+  assert.ok(C.notes.every((x) => x.amp === 1 && !x.env && !x.gate));
+  assert.deepEqual(C.starts, alt.takte);
+  assert.ok(Math.abs(C.toSec(C.total) - alt.sekunden) < 1e-5);
+});
+
+// ---------- Version 4: Zeichen, Wiederholung, Besetzung, Liedtext ----------
+const four = (o = {}, bars = 2) => { // je Takt vier Viertel, aufsteigend
+  const s = M.newSong('x', { insts: ['violin'], bars, tempo: 120, ...o }), sid = s.parts[0].staves[0].id;
+  let cur = { mi: 0, sid, idx: 0 };
+  for (let i = 0; i < bars * 4; i++) cur = M.stepEnter(s, cur, 4, 0, [{ s: 28 + (i % 8), a: 0 }]).cur;
+  return { s, sid, e: M.lineOf(s, sid).map((x) => x.e) };
+};
+const copy = (s) => M.validate(JSON.parse(JSON.stringify(s)));
+await test('Beispiel für Chor und Orchester', () => {
+  const s = choirSong();
+  for (const m of s.measures) for (const l of Object.values(m.ev)) if (l.length) assert.equal(M.used(l), M.capacity(m));
+  assert.deepEqual(JSON.parse(JSON.stringify(copy(s))), JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(M.compile(s).order, [0, 1, 2, 3, 4, 5, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
+  const sop = s.parts.find((p) => p.inst === 'soprano').staves[0].id;
+  assert.match(M.textOf(s, sop, 0), /^Lei-se fällt der ers-te Schnee,/);
+  layout(s, { width: 90 });
+});
+await test('Lautstärken und Gabeln', () => {
+  const { s, e } = four({}, 3);
+  M.setDyn(s, e[0].id, 'p');
+  M.setSpan(s, e[4].id, e[7].id, '<');
+  M.setDyn(s, e[8].id, 'ff');
+  const a = M.compile(copy(s)).notes.map((x) => x.amp);
+  assert.ok(a[0] === a[3] && a[0] < 0.5, 'p');
+  for (let i = 5; i < 8; i++) assert.ok(a[i] > a[i - 1], `lauter ${i}`);
+  assert.ok(a[8] > a[7] && a[8] > 2, 'ff');
+});
+await test('Staccato, Akzent, Fermate', () => {
+  const { s, e } = four();
+  M.toggleArt(e[0], 'st'); M.toggleArt(e[1], 'ac'); M.toggleArt(e[3], 'fe');
+  const C = M.compile(copy(s));
+  assert.ok(C.notes[0].gate < 0.6 && !C.notes[1].gate);
+  assert.ok(C.notes[1].amp > C.notes[2].amp);
+  assert.equal(C.toSec(1440), 1.5);
+  assert.equal(C.toSec(1920), 2.5); // Fermate: doppelt so lang
+  M.toggleArt(e[0], 'st');
+  assert.ok(!M.hasArt(e[0], 'st'));
+});
+await test('Bögen: legato und Haltebogen', () => {
+  const { s, e } = four();
+  M.setSpan(s, e[0].id, e[3].id, 'sl');
+  const C = M.compile(copy(s));
+  assert.deepEqual(C.notes.slice(0, 5).map((x) => !!x.leg), [true, true, true, false, false]);
+  e[1].n[0].s = e[0].n[0].s; e[0].n[0].t = true;
+  assert.equal(M.compile(s).notes[0].dur, 960);
+  M.clearSpan(s, e[2].id, 'sl');
+  assert.ok(M.compile(s).notes.every((x) => !x.leg));
+});
+await test('Wiederholung mit zwei Klammern', () => {
+  const { s } = four({}, 4), m = s.measures;
+  m[1].vt = 1; m[1].re = 2; m[2].vt = 2;
+  assert.deepEqual(M.playOrder(copy(s)), [0, 1, 0, 2, 3]);
+  delete m[1].vt; delete m[2].vt; m[1].rs = true; m[1].re = 3;
+  const C = M.compile(copy(s));
+  assert.deepEqual(C.order, [0, 1, 1, 1, 2, 3]);
+  assert.equal(C.notes.length, 24);
+  assert.equal(C.order[C.stepAt(1920 * 3)], 1);
+});
+await test('Solo, Duett und Tutti bestimmen, wer klingt', () => {
+  const s = M.newSong('x', { insts: ['violin', 'flute', 'cello'], bars: 4 }), [a, b, c] = s.parts;
+  for (const p of s.parts) for (let mi = 0; mi < 4; mi++) M.stepEnter(s, { mi, sid: p.staves[0].id, idx: 0 }, 1, 0, [{ s: 28, a: 0 }]);
+  M.setEnsemble(s, 1, 1, 'solo', [a.id]);
+  M.setEnsemble(s, 2, 2, 'duett', [b.id, c.id]);
+  const C = M.compile(copy(s)), who = (mi) => new Set(C.notes.filter((n) => n.t === mi * 1920).map((n) => n.part));
+  assert.deepEqual([0, 1, 2, 3].map((i) => who(i).size), [3, 1, 2, 3]);
+  M.removePart(s, a.id);
+  assert.equal(M.compile(copy(s)).notes.length, 8); // das Solo der entfernten Stimme fällt weg
+});
+await test('Liedtext verteilen und lesen', () => {
+  const { s, sid } = four();
+  assert.equal(M.layText(s, sid, 'Al-le Vög-lein sind schon da', 0), 0);
+  assert.equal(M.textOf(copy(s), sid, 0).trim(), 'Al-le Vög-lein sind schon da');
+  assert.ok(M.layText(s, sid, 'eins zwei drei vier fünf sechs sie-ben acht neun', 1) > 0);
+});
+await test('Zeichen überstehen Löschen und Einfügen', () => {
+  const { s, sid, e } = four({}, 3);
+  M.setSpan(s, e[2].id, e[5].id, 'sl');
+  M.setSpan(s, e[4].id, e[11].id, '<');
+  for (const id of [e[2].id, e[11].id]) { const f = M.find(s, id); M.removeEvent(f.m, f.sid, f.ei); M.tidy(s); }
+  M.deleteMeasure(s, 1); M.tidy(s);
+  M.insertMeasures(s, 1, 2); M.tidy(s);
+  const l = M.lineOf(s, sid);
+  for (const k of ['sl', 'hp']) { const n = l.filter((x) => (k === 'sl' ? x.e.sl : x.e.hp)).length; assert.equal(M.pairs(l, k).length, n, k); }
+  layout(copy(s), { width: 80 });
+  M.compile(s);
+});
+await test('Taktart ändern mit Wiederholung in leeren Takten', () => {
+  const s = M.newSong('x', { insts: ['violin'], bars: 6 }), sid = s.parts[0].staves[0].id;
+  M.stepEnter(s, { mi: 0, sid, idx: 0 }, 4, 0, [{ s: 28, a: 0 }]);
+  s.measures[3].re = 2;
+  M.setTime(s, [3, 4], 0); M.tidy(s);
+  assert.equal(M.compile(copy(s)).order.length, 2 * M.compile(s).order.indexOf(s.measures.findIndex((m) => m.re)) + 2);
+});
+await test('Besetzungen und Orchester ordnen', () => {
+  for (const [name, c] of M.CASTS) {
+    const insts = Object.entries(c).flatMap(([k, n]) => Array(n).fill(k)), s = M.newSong(name, { insts: insts.reverse(), bars: 1 });
+    M.sortParts(s);
+    const at = s.parts.map((p) => M.SCORE_ORDER.indexOf(p.inst));
+    assert.ok(at.every((x, i) => !i || x >= at[i - 1]), name);
+    assert.equal(new Set(s.parts.map((p) => p.name)).size, s.parts.length, `${name}: Namen doppelt`);
+  }
+});
+await test('großes Orchester als MIDI und PDF', async () => {
+  const s = M.newSong('x', { insts: [...Object.keys(M.INSTRUMENTS), 'violin', 'violin'], bars: 6 });
+  for (const p of s.parts) M.stepEnter(s, { mi: 0, sid: p.staves[0].id, idx: 0 }, 1, 0, [{ s: 28, a: 0 }]);
+  const b = Buffer.from(await songMidi(s).arrayBuffer());
+  assert.ok(b.readUInt16BE(10) >= s.parts.length);
+  for (const only of [null, s.parts[3].id]) assert.ok(Buffer.from(await songPdf(s, only).arrayBuffer()).toString('latin1').startsWith('%PDF-1.'));
 });
 
 // ---------- Export ----------
@@ -134,6 +255,19 @@ const DRAW = [
   ['Taktstrich', [line(0, -0.1, 0, 4.1)], 'bar'],
 ];
 for (const [name, strokes, want] of DRAW) await test(`Handschrift ${name}`, () => assert.equal(show(recognize(strokes)), want));
+// Zeichen neben den Noten
+const arc = (x, y, w, h) => Array.from({ length: 17 }, (_, i) => [x + (w * i) / 16, y - Math.sin((i / 16) * Math.PI) * h]), dot = (x, y) => [[x, y], [x + 0.06, y + 0.05], [x + 0.02, y + 0.1]];
+const SIGN = [
+  ['Crescendo', [line(0, 6, 6, 5.3), line(0, 6, 6, 6.7)], (z) => z.type === 'wedge' && z.k === '<'],
+  ['Decrescendo in einem Zug', [[...line(0, 5.3, 6, 6), ...line(6, 6, 0, 6.7).slice(1)]], (z) => z.type === 'wedge' && z.k === '>'],
+  ['Akzent', [[...line(0, -2, 1.5, -1.5, 8), ...line(1.5, -1.5, 0, -1, 8).slice(1)]], (z) => z.type === 'wedge' && z.k === '>' && z.w < 2.6],
+  ['Bogen', [arc(0, -1, 7, 1)], (z) => z.type === 'arc'],
+  ['Fermate', [arc(0, -1.5, 2.4, 1.3), dot(1.2, -1.9)], (z) => z.type === 'fermata'],
+  ['Wiederholung Anfang', [line(0, 0, 0, 4), line(0.6, 0, 0.6, 4), dot(1.4, 1.4), dot(1.4, 2.5)], (z) => z.type === 'repeat' && !z.end],
+  ['Wiederholung Ende', [dot(0, 1.4), dot(0, 2.5), line(0.8, 0, 0.8, 4)], (z) => z.type === 'repeat' && z.end],
+];
+for (const [name, strokes, fits] of SIGN) await test(`Handschrift ${name}`, () => { const z = recognize(strokes); assert.ok(z.length === 1 && fits(z[0]), JSON.stringify(z.map((x) => [x.type, x.k]))); });
+await test('Handschrift Note mit Staccato', () => { const z = recognize([blob(0, 1), line(-0.6, 1, -0.6, 4.5), dot(0, -0.3)]); assert.ok(z.length === 1 && z[0].type === 'note' && z[0].stacc && !z[0].dot, JSON.stringify(z.map((x) => x.type))); });
 await test('Durchstreichen', () => {
   const zig = [Array.from({ length: 26 }, (_, i) => [i % 2 ? 1.2 : -1.2, -1.5 + i * 0.2])];
   assert.equal(recognize(zig, () => true)[0].type, 'erase');

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Karls Notenatelier</title>
-<meta name="description" content="Eigene Musik komponieren: Noten mit Stift oder Finger zeichnen, zehn Instrumente, Wiedergabe und Export. Ohne Anmeldung, auch offline.">
+<meta name="description" content="Eigene Musik komponieren: Noten mit Stift oder Finger zeichnen, 28 Instrumente und Chor, Orchester, Liedtext, Wiedergabe und Export. Ohne Anmeldung, auch offline.">
 <meta name="theme-color" content="#0e3b43">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -28,14 +28,19 @@
     <button id="b-export" class="tb wide" type="button"></button>
     <button id="b-more" class="tb" type="button" aria-label="Hilfe und mehr" title="Hilfe und mehr"></button>
   </header>
+  <div class="bars">
   <div class="tools" role="toolbar" aria-label="Werkzeuge">
     <div class="seg" id="modes"></div>
     <div class="grp" id="values" aria-label="Notenwert"></div>
     <div class="grp" id="mods" aria-label="Zusätze"></div>
+    <div class="grp" id="more"></div>
     <div class="grp" id="zoom" aria-label="Größe"></div>
+  </div>
+  <div class="signs" id="signs" role="toolbar" aria-label="Musikalische Zeichen" hidden></div>
   </div>
   <div class="stage">
     <aside id="mixer" class="mixer" aria-label="Instrumente"></aside>
+    <section id="conduct" class="conduct" aria-label="Dirigentenpult" hidden></section>
     <div class="desk">
       <div id="scroll" class="scroll" tabindex="0" aria-label="Partitur">
         <div id="paper" class="paper"></div>
@@ -43,6 +48,7 @@
       <canvas id="ink" class="ink" aria-hidden="true"></canvas>
       <div id="hint" class="hint" hidden></div>
       <div id="card" class="card" hidden></div>
+      <div id="lyric" class="lyric" hidden></div>
     </div>
   </div>
   <section id="keys" class="keys" aria-label="Virtuelles Klavier" hidden></section>
@@ -59,6 +65,7 @@
       <button id="b-tempo" class="tempoval" type="button" title="Tempo eingeben"></button>
       <button id="b-fast" class="tb" type="button" aria-label="Schneller"></button>
     </div>
+    <button id="b-conduct" class="tb wide" type="button" aria-label="Dirigentenmodus" title="Dirigentenmodus" aria-pressed="false"></button>
     <button id="b-keys" class="tb wide" type="button" aria-pressed="false"></button>
   </footer>
 </div>

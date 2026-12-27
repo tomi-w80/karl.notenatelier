@@ -14,6 +14,9 @@ export const CLASSES = [
   'head', 'garbage',
 ];
 
+// Zweites Netz: Lautstärkezeichen. „other“ heißt: kein solches Zeichen.
+export const SIGNS = ['pp', 'p', 'mp', 'mf', 'f', 'ff', 'other'];
+
 export function bbox(strokes) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const s of strokes) for (const p of s) {
@@ -51,10 +54,12 @@ export function raster(strokes) {
 }
 
 // ---------- Netz: 3 × (Faltung 3×3, ReLU, Max-Pooling), dann zwei dichte Schichten ----------
-let NET = null;
-export const hasNet = () => !!NET;
+let NET = null, NET2 = null;
+export const hasNet = () => !!NET && !!NET2;
+export const loadNet = (def) => { NET = unpack(def); };
+export const loadSigns = (def) => { NET2 = unpack(def); };
 
-export function loadNet(def) {
+function unpack(def) {
   const bin = atob(def.data), bytes = new Int8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = (bin.charCodeAt(i) << 24) >> 24;
   let off = 0;
@@ -64,7 +69,7 @@ export function loadNet(def) {
     off += n;
     return a;
   };
-  NET = def.layers.map((l) => ({ ...l, w: take(l.nw, l.sw), b: Float32Array.from(l.b) }));
+  return def.layers.map((l) => ({ ...l, w: take(l.nw, l.sw), b: Float32Array.from(l.b) }));
 }
 
 function conv(inp, n, cin, l) {
@@ -102,9 +107,11 @@ function dense(inp, l) {
   return out;
 }
 
-export function classify(strokes) {
+export const classify = (strokes) => run(NET, CLASSES, strokes);
+export const classifySign = (strokes) => run(NET2, SIGNS, strokes);
+function run(net, classes, strokes) {
   let x = raster(strokes), n = SIZE, c = 1;
-  for (const l of NET) {
+  for (const l of net) {
     if (l.t === 'c') { x = conv(x, n, c, l); n >>= 1; c = l.cout; } else {
       x = dense(x, l);
       if (l.relu) for (let i = 0; i < x.length; i++) if (x[i] < 0) x[i] = 0;
@@ -114,6 +121,6 @@ export function classify(strokes) {
   for (const v of x) if (v > mx) mx = v;
   for (let i = 0; i < x.length; i++) sum += (x[i] = Math.exp(x[i] - mx));
   const p = {};
-  CLASSES.forEach((k, i) => { p[k] = x[i] / sum; });
+  classes.forEach((k, i) => { p[k] = x[i] / sum; });
   return p;
 }

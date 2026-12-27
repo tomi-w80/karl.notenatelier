@@ -32,6 +32,6 @@ export function icon(list, [x0, y0, x1, y1], cls = 'nico') {
 
 export function systemSvg(S, scale) {
   const w = Math.max(S.width + 1, 1), h = S.h;
-  const groups = S.groups.map((g) => `<g class="ev${g.ghost ? ' ghost' : ''}" data-id="${g.ids.join(' ')}">${cmds(g.c)}</g>`).join('');
+  const groups = S.groups.map((g) => `<g class="ev${g.ghost ? ' ghost' : ''}${g.quiet ? ' quiet' : ''}" data-id="${g.ids.join(' ')}">${cmds(g.c)}</g>`).join('');
   return `<svg class="sys" width="${r(w * scale)}" height="${r(h * scale)}" viewBox="0 0 ${r(w)} ${r(h)}"><g class="still">${cmds(S.still)}</g>${groups}</svg>`;
 }

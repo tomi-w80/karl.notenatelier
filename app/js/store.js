@@ -36,9 +36,9 @@ export async function remove(id) {
 
 // Sicherungskopien: von Hand beliebig, automatische höchstens 10 je Lied
 export const backups = async (id) => (await req((await os('backups')).index('song').getAll(id))).sort((a, b) => b.time - a.time);
-export async function backup(song, auto = false) {
+export async function backup(song, auto = false, why = undefined) {
   const time = Date.now(), key = `${song.id}-${time}`;
-  await write('backups', (s) => s.put({ key, song: song.id, time, auto, data: JSON.parse(JSON.stringify(song)) }));
+  await write('backups', (s) => s.put({ key, song: song.id, time, auto, ...(why ? { why } : {}), data: JSON.parse(JSON.stringify(song)) }));
   const old = (await backups(song.id)).filter((b) => b.auto).slice(10);
   if (old.length) await write('backups', (s) => old.forEach((b) => s.delete(b.key)));
 }

@@ -1,6 +1,6 @@
 // Notenblatt als PDF: echte Vektorgrafik, ohne fremde Bibliothek.
 import G from './glyphs.js';
-import { layout } from './layout.js';
+import { layout, textWidth as width } from './layout.js';
 import { allStaves } from './model.js';
 
 const W = 595.28, H = 841.89, MX = 40, TOP = 44, BOT = 46;
@@ -18,9 +18,6 @@ function enc(s) {
   }
   return out;
 }
-const TIMES = [250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444, 921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722, 556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500, 333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500, 500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444];
-const width = (s, size) => [...String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')].reduce((a, c) => a + (TIMES[c.charCodeAt(0) - 32] || 500), 0) * size / 1000;
-
 function glyphPath(name, x, y, sx, sy) {
   let out = '';
   for (const m of G[name].d.matchAll(/([MLCZ])([^MLCZ]*)/g)) {
@@ -31,10 +28,11 @@ function glyphPath(name, x, y, sx, sy) {
   return out + 'f\n';
 }
 
-export function songPdf(song) {
-  const staves = allStaves(song).length;
+// only: Id einer Stimme, dann entsteht das Blatt nur für dieses Instrument
+export function songPdf(song, only = null) {
+  const part = only && song.parts.find((p) => p.id === only), staves = part ? part.staves.length : allStaves(song).length;
   let sp = staves > 12 ? 3.2 : staves > 8 ? 3.7 : staves > 4 ? 4.3 : 4.9;
-  const L = (s) => layout(song, { width: (W - 2 * MX) / s, min: 9, fill: false });
+  const L = (s) => layout(song, { width: (W - 2 * MX) / s, min: 9, fill: false, only: part ? new Set([only]) : null });
   let lay = L(sp);
   const tallest = () => Math.max(...lay.systems.map((s) => (s.h + (s.name ? 3.4 : 0)) * sp));
   for (let i = 0; i < 12 && tallest() > H - TOP - BOT - 80; i++) { sp *= 0.9; lay = L(sp); }
@@ -53,6 +51,7 @@ export function songPdf(song) {
   while (width(song.title, ts) * 1.06 > W - 2 * MX && ts > 9) ts--;
   text(song.title, W / 2, y, ts, 'F2', 'middle');
   y += 22;
+  if (part) text(part.name, MX, y, 12, 'F2');
   if (song.composer) text(song.composer, W - MX, y, 11, 'F1', 'end');
   y += 16;
   for (const S of lay.systems) {
@@ -75,11 +74,11 @@ export function songPdf(song) {
           c += `${n(X(x1))} ${n(Y(y1))} m ${n(X(a))} ${n(Y(b))} ${n(X(e))} ${n(Y(f))} ${n(X(x2))} ${n(Y(y2))} c ${n(X(e))} ${n(Y(f - s * t))} ${n(X(a))} ${n(Y(b - s * t))} ${n(X(x1))} ${n(Y(y1))} c f\n`;
           break;
         }
-        case 't': text(d[1], X(d[2]), y + d[3] * sp, d[4] * sp * 1.25, 'F1', d[5]); break;
+        case 't': text(d[1], X(d[2]), y + d[3] * sp, d[4] * sp * (d[6] === 'ly' || d[6] === 'bold' ? 1 : 1.25), d[6] === 'bold' ? 'F2' : 'F1', d[5]); break;
       }
     };
     S.still.forEach(draw);
-    S.groups.forEach((g) => g.c.forEach(draw));
+    for (const g of S.groups) { if (g.quiet) c += '0.6 g 0.6 G\n'; g.c.forEach(draw); if (g.quiet) c += '0 g 0 G\n'; }
     y += h + 5;
   }
   flush();

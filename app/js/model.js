@@ -10,21 +10,72 @@ export const CLEFS = {
   bass: { name: 'Bassschlüssel', bottom: 18, glyph: 'fClef', at: 1, shift: 0 },
   treble8: { name: 'Violinschlüssel, 8 tiefer', bottom: 30, glyph: 'gClef8vb', at: 3, shift: -12 },
   bass8: { name: 'Bassschlüssel, 8 tiefer', bottom: 18, glyph: 'fClef8vb', at: 1, shift: -12 },
+  treble8up: { name: 'Violinschlüssel, 8 höher', bottom: 30, glyph: 'gClef8va', at: 3, shift: 12 },
+  alto: { name: 'Altschlüssel', bottom: 24, glyph: 'cClef', at: 2, shift: 0 },
+  tenor: { name: 'Tenorschlüssel', bottom: 22, glyph: 'cClef', at: 1, shift: 0 },
   perc: { name: 'Schlagzeugschlüssel', bottom: 30, glyph: 'percClef', at: 2, shift: 0 },
 };
 
+// Instrumentenfamilien in der Reihenfolge einer Orchesterpartitur
+export const FAMILIES = { holz: 'Holzbläser', blech: 'Blechbläser', schlag: 'Schlagwerk', tasten: 'Tasten und Zupfinstrumente', chor: 'Chor', streicher: 'Streicher' };
+// bank: gemeinsame Aufnahmen (Chor) · oct: Oktave der Klaviatur · pan: Platz im Raum von links (-1) bis rechts (1)
 export const INSTRUMENTS = {
-  piano: { name: 'Klavier', short: 'Klav.', clefs: ['treble', 'bass'], gm: 0, hands: true, pan: 0, oct: 4 },
-  bass: { name: 'Bass', short: 'Bass', clefs: ['bass8'], gm: 33, pan: 0.05, oct: 2 },
-  guitar: { name: 'Gitarre', short: 'Git.', clefs: ['treble8'], gm: 24, pan: 0.3, oct: 3 },
-  violin: { name: 'Violine', short: 'Vl.', clefs: ['treble'], gm: 40, pan: -0.35, oct: 4 },
-  cello: { name: 'Cello', short: 'Vc.', clefs: ['bass'], gm: 42, pan: 0.25, oct: 3 },
-  flute: { name: 'Flöte', short: 'Fl.', clefs: ['treble'], gm: 73, pan: -0.2, oct: 5 },
-  organ: { name: 'Orgel', short: 'Org.', clefs: ['treble', 'bass'], gm: 19, hands: true, pan: 0, oct: 4 },
-  trumpet: { name: 'Trompete', short: 'Trp.', clefs: ['treble'], gm: 56, pan: 0.2, oct: 4 },
-  drums: { name: 'Schlagzeug', short: 'Schl.', clefs: ['perc'], gm: 0, pan: 0, oct: 4 },
-  synth: { name: 'Synthesizer', short: 'Synth.', clefs: ['treble', 'bass'], gm: 81, hands: true, one: true, pan: -0.1, oct: 4 },
+  piano: { name: 'Klavier', short: 'Klav.', fam: 'tasten', clefs: ['treble', 'bass'], gm: 0, hands: true, pan: 0, oct: 4 },
+  bass: { name: 'Bass', short: 'Bass', fam: 'tasten', clefs: ['bass8'], gm: 33, pan: 0.05, oct: 2 },
+  guitar: { name: 'Gitarre', short: 'Git.', fam: 'tasten', clefs: ['treble8'], gm: 24, pan: 0.3, oct: 3 },
+  violin: { name: 'Violine', short: 'Vl.', fam: 'streicher', clefs: ['treble'], gm: 40, pan: -0.35, oct: 4 },
+  cello: { name: 'Cello', short: 'Vc.', fam: 'streicher', clefs: ['bass'], gm: 42, pan: 0.25, oct: 3 },
+  flute: { name: 'Flöte', short: 'Fl.', fam: 'holz', clefs: ['treble'], gm: 73, pan: -0.2, oct: 5 },
+  organ: { name: 'Orgel', short: 'Org.', fam: 'tasten', clefs: ['treble', 'bass'], gm: 19, hands: true, pan: 0, oct: 4 },
+  trumpet: { name: 'Trompete', short: 'Trp.', fam: 'blech', clefs: ['treble'], gm: 56, pan: 0.2, oct: 4 },
+  drums: { name: 'Schlagzeug', short: 'Schl.', fam: 'schlag', clefs: ['perc'], gm: 0, pan: 0, oct: 4 },
+  synth: { name: 'Synthesizer', short: 'Synth.', fam: 'tasten', clefs: ['treble', 'bass'], gm: 81, hands: true, one: true, pan: -0.1, oct: 4 },
+  piccolo: { name: 'Piccoloflöte', short: 'Picc.', fam: 'holz', clefs: ['treble8up'], gm: 72, pan: -0.25, oct: 6 },
+  oboe: { name: 'Oboe', short: 'Ob.', fam: 'holz', clefs: ['treble'], gm: 68, pan: 0.08, oct: 5 },
+  clarinet: { name: 'Klarinette', short: 'Klar.', fam: 'holz', clefs: ['treble'], gm: 71, pan: -0.12, oct: 4 },
+  sax: { name: 'Saxofon', short: 'Sax.', fam: 'holz', clefs: ['treble'], gm: 65, pan: -0.05, oct: 4 },
+  bassoon: { name: 'Fagott', short: 'Fg.', fam: 'holz', clefs: ['bass'], gm: 70, pan: 0.14, oct: 3 },
+  horn: { name: 'Waldhorn', short: 'Hr.', fam: 'blech', clefs: ['treble'], gm: 60, pan: -0.28, oct: 4 },
+  trombone: { name: 'Posaune', short: 'Pos.', fam: 'blech', clefs: ['bass'], gm: 57, pan: 0.32, oct: 3 },
+  tuba: { name: 'Tuba', short: 'Tb.', fam: 'blech', clefs: ['bass'], gm: 58, pan: 0.38, oct: 2 },
+  timpani: { name: 'Pauke', short: 'Pk.', fam: 'schlag', clefs: ['bass'], gm: 47, pan: 0.1, oct: 2 },
+  glockenspiel: { name: 'Glockenspiel', short: 'Glsp.', fam: 'schlag', clefs: ['treble8up'], gm: 9, pan: -0.4, oct: 6 },
+  xylophone: { name: 'Xylofon', short: 'Xyl.', fam: 'schlag', clefs: ['treble'], gm: 13, pan: -0.45, oct: 5 },
+  harp: { name: 'Harfe', short: 'Hrf.', fam: 'tasten', clefs: ['treble', 'bass'], gm: 46, hands: true, pan: -0.42, oct: 4 },
+  soprano: { name: 'Sopran', short: 'S.', fam: 'chor', clefs: ['treble'], gm: 52, bank: 'choir', pan: -0.35, oct: 4 },
+  alto: { name: 'Alt', short: 'A.', fam: 'chor', clefs: ['treble'], gm: 52, bank: 'choir', pan: -0.12, oct: 4 },
+  tenor: { name: 'Tenor', short: 'T.', fam: 'chor', clefs: ['treble8'], gm: 52, bank: 'choir', pan: 0.12, oct: 3 },
+  basso: { name: 'Bass (Chor)', short: 'B.', fam: 'chor', clefs: ['bass'], gm: 52, bank: 'choir', pan: 0.35, oct: 3 },
+  viola: { name: 'Bratsche', short: 'Br.', fam: 'streicher', clefs: ['alto'], gm: 41, pan: 0.1, oct: 4 },
+  contrabass: { name: 'Kontrabass', short: 'Kb.', fam: 'streicher', clefs: ['bass8'], gm: 43, pan: 0.4, oct: 2 },
 };
+// Von oben nach unten, wie im Orchester üblich
+export const SCORE_ORDER = ['piccolo', 'flute', 'oboe', 'clarinet', 'sax', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani', 'drums', 'glockenspiel', 'xylophone', 'harp', 'piano', 'organ', 'synth', 'guitar', 'bass', 'soprano', 'alto', 'tenor', 'basso', 'violin', 'viola', 'cello', 'contrabass'];
+export const CASTS = [
+  ['Streichquartett', { violin: 2, viola: 1, cello: 1 }],
+  ['Streichorchester', { violin: 2, viola: 1, cello: 1, contrabass: 1 }],
+  ['Kammerorchester', { flute: 1, oboe: 1, clarinet: 1, bassoon: 1, horn: 1, violin: 2, viola: 1, cello: 1, contrabass: 1 }],
+  ['Sinfonieorchester', { piccolo: 1, flute: 1, oboe: 1, clarinet: 1, bassoon: 1, horn: 2, trumpet: 1, trombone: 1, tuba: 1, timpani: 1, glockenspiel: 1, xylophone: 1, harp: 1, violin: 2, viola: 1, cello: 1, contrabass: 1 }],
+  ['Blasorchester', { piccolo: 1, flute: 1, oboe: 1, clarinet: 2, sax: 1, bassoon: 1, horn: 1, trumpet: 2, trombone: 1, tuba: 1, timpani: 1, drums: 1 }],
+  ['Chor', { soprano: 1, alto: 1, tenor: 1, basso: 1 }],
+  ['Chor und Klavier', { piano: 1, soprano: 1, alto: 1, tenor: 1, basso: 1 }],
+  ['Chor und Orchester', { flute: 1, oboe: 1, clarinet: 1, bassoon: 1, horn: 1, trumpet: 1, timpani: 1, soprano: 1, alto: 1, tenor: 1, basso: 1, violin: 2, viola: 1, cello: 1, contrabass: 1 }],
+];
+
+// ---------- Musikalische Zeichen ----------
+// Am Ereignis e: dyn = Lautstärke · hp = '<' oder '>' beginnt, hpe = Gabel endet · sl = Bindebogen beginnt, sle = endet
+//                art = Liste aus st (Staccato), ac (Akzent), fe (Fermate) · ly = Liedtext je Strophe
+// Am Takt m:     rs = Wiederholung beginnt · re = Wiederholung endet, Zahl der Durchgänge · vt = Klammer 1 oder 2
+//                ens = Besetzung ab hier: { k, p: [Stimmen] }
+export const DYNAMICS = { pp: 0.2, p: 0.36, mp: 0.62, mf: 1, f: 1.5, ff: 2.15 };
+export const DYN_NAME = { pp: 'Pianissimo, sehr leise', p: 'Piano, leise', mp: 'Mezzopiano, halbleise', mf: 'Mezzoforte, halblaut', f: 'Forte, laut', ff: 'Fortissimo, sehr laut' };
+const LEVELS = Object.keys(DYNAMICS);
+export const ARTS = { st: 'Staccato', ac: 'Akzent', fe: 'Fermate' };
+export const ENSEMBLES = { solo: ['Solo', 1], duett: ['Duett', 2], trio: ['Trio', 3], quartett: ['Quartett', 4], tutti: ['Tutti', 0] };
+export const VERSES = 4;
+const START_MARKS = ['dyn', 'hp', 'sl', 'ly'], END_MARKS = ['hpe', 'sle'];
+const has = (e, k) => !!e.art?.includes(k);
+export const hasArt = has;
 
 // Schlagzeug: Tonstufe im System → General-MIDI-Taste, Notenkopf
 export const DRUMS = [
@@ -109,7 +160,7 @@ export const TIMES = ['2/4', '3/4', '4/4', '5/4', '6/4', '7/4', '2/2', '3/2', '3
 export function newPart(inst, clefs) {
   const def = INSTRUMENTS[inst];
   return {
-    id: uid(), inst, name: def.name, vol: 0.8, mute: false, solo: false,
+    id: uid(), inst, name: inst === 'basso' ? 'Bass' : def.name, vol: 0.8, mute: false, solo: false,
     staves: (clefs || (def.one ? def.clefs.slice(0, 1) : def.clefs)).map((clef) => ({ id: uid(), clef })),
   };
 }
@@ -119,13 +170,30 @@ export const newEvent = (d, dot, notes = []) => ({ id: uid(), d, dot: dot ? 1 : 
 export function newSong(title = 'Neues Lied', { insts = ['piano'], bars = 8, ts = [4, 4], ks = 0, tempo = 100 } = {}) {
   const now = Date.now();
   const s = {
-    app: 'karls-notenatelier', v: 1, id: uid(), title, composer: '', tempo, created: now, modified: now,
-    parts: insts.map((i) => newPart(i)),
+    app: 'karls-notenatelier', v: 4, id: uid(), title, composer: '', tempo, created: now, modified: now,
+    parts: numberNames(insts.map((i) => newPart(i))),
     measures: Array.from({ length: bars }, () => newMeasure(ts, ks)),
   };
   s.measures[0].sec = { name: 'Intro' };
   return s;
 }
+
+// Gleiche Instrumente durchzählen: Violine 1, Violine 2
+export function numberNames(parts) {
+  for (const inst of new Set(parts.map((p) => p.inst))) {
+    const base = newPart(inst).name, l = parts.filter((p) => p.inst === inst), auto = l.filter((p) => p.name === base || new RegExp(`^${base.replace(/[()]/g, '.')} \\d+$`).test(p.name));
+    if (l.length > 1) { const used = new Set(l.filter((p) => !auto.includes(p)).map((p) => p.name)); let n = 1; for (const p of auto) { while (used.has(`${base} ${n}`)) n++; p.name = `${base} ${n++}`; } } else if (auto[0]) auto[0].name = base;
+  }
+  return parts;
+}
+export const sortParts = (song) => { const at = (p) => SCORE_ORDER.indexOf(p.inst); song.parts = song.parts.map((p, i) => [p, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]); };
+export function removePart(song, id) {
+  const p = song.parts.find((q) => q.id === id);
+  if (!p || song.parts.length < 2) return;
+  song.parts = song.parts.filter((q) => q !== p);
+  for (const m of song.measures) { p.staves.forEach((st) => { delete m.ev[st.id]; }); if (m.ens) m.ens.p = m.ens.p.filter((x) => x !== id); }
+}
+export const partHasNotes = (song, p) => song.measures.some((m) => p.staves.some((s) => m.ev[s.id]?.some((e) => e.n.length)));
 
 export const allStaves = (song) => song.parts.flatMap((p) => p.staves.map((st, i) => ({ ...st, part: p, index: i })));
 export const staffById = (song, sid) => allStaves(song).find((s) => s.id === sid);
@@ -165,6 +233,11 @@ function freeText(t) {
   return decompose(t, 0).map(([d, dot]) => `${dot ? 'punktierte ' : ''}${DUR_NAME[d]}`).join(' + ');
 }
 
+// Zeichen, die an einer ersetzten Pause standen, gehen auf die neue Note über
+function inherit(ev, gone) {
+  for (const o of gone) for (const k of [...START_MARKS, ...END_MARKS]) if (o[k] !== undefined && ev[k] === undefined) ev[k] = o[k];
+  return ev;
+}
 // Note oder Pause an Stelle idx setzen. replaceRest: vorhandene Pause dort überschreiben.
 export function place(m, sid, idx, ev, replaceRest = false) {
   const l = voice(m, sid), cap = capacity(m), need = evTicks(ev);
@@ -180,10 +253,11 @@ export function place(m, sid, idx, ev, replaceRest = false) {
     const free = cap - used(l);
     if (have >= need) {
       const rest = have - need;
+      inherit(ev, l.slice(idx, k));
       l.splice(idx, k - idx, ev, ...(rest ? restsFor(rest, start + need) : []));
       return ev;
     }
-    if (have + free >= need) { l.splice(idx, k - idx, ev); return ev; }
+    if (have + free >= need) { inherit(ev, l.slice(idx, k)); l.splice(idx, k - idx, ev); return ev; }
     throw new TaktVoll(have + free);
   }
   let free = cap - used(l);
@@ -192,6 +266,7 @@ export function place(m, sid, idx, ev, replaceRest = false) {
     while (k < l.length && isRest(l[k]) && have < need) have += evTicks(l[k++]);
     if (have < need) throw new TaktVoll(have);
     const rest = have - need;
+    inherit(ev, l.slice(idx, k));
     l.splice(idx, k - idx, ev, ...(rest ? restsFor(rest, start + need) : []));
     return ev;
   }
@@ -210,7 +285,9 @@ export function find(song, evId) {
 export function removeEvent(m, sid, ei) {
   const l = voice(m, sid), e = l[ei];
   if (!e) return;
-  if (!isRest(e) && l.slice(ei + 1).some((x) => !isRest(x))) { e.n = []; return; }
+  if (!isRest(e) && l.slice(ei + 1).some((x) => !isRest(x))) { e.n = []; delete e.art; delete e.ly; return; }
+  const to = l[ei + 1] || l[ei - 1]; // Lautstärke und Bögen bleiben beim Nachbarn
+  if (to) { const { ly, ...rest } = e; inherit(to, [rest]); }
   l.splice(ei, 1);
   while (l.length && !isRest(e) && isRest(l[l.length - 1])) l.pop();
 }
@@ -248,14 +325,15 @@ export function insertMeasures(song, at, n = 1) {
   const ref = song.measures[Math.max(0, at - 1)] || song.measures[0];
   const add = Array.from({ length: n }, () => newMeasure(ref?.ts, ref?.ks));
   song.measures.splice(at, 0, ...add);
-  if (at === 0 && song.measures[n]?.sec) { add[0].sec = song.measures[n].sec; delete song.measures[n].sec; }
+  if (at === 0 && song.measures[n]?.sec) { add[0].sec = song.measures[n].sec; delete song.measures[n].sec; if (song.measures[n].ens) { add[0].ens = song.measures[n].ens; delete song.measures[n].ens; } }
   return add;
 }
 export function deleteMeasure(song, mi) {
   if (song.measures.length <= 1) { song.measures[0].ev = {}; return; }
   const [m] = song.measures.splice(mi, 1);
   const next = song.measures[mi];
-  if (m.sec && next && !next.sec) next.sec = m.sec;
+  for (const k of ['sec', 'rs', 'ens']) if (m[k] && next && !next[k]) next[k] = m[k];
+  if (m.re && mi && !song.measures[mi - 1].re && !m.rs) song.measures[mi - 1].re = m.re;
 }
 export function cloneMeasure(m) {
   const c = JSON.parse(JSON.stringify(m));
@@ -315,7 +393,13 @@ export function setTime(song, ts, from = 0) {
   for (let i = from + 1; i < end; i++) if (song.measures[i].sec) cuts.push(i);
   cuts.push(end);
   const out = [];
-  for (let c = 0; c < cuts.length - 1; c++) out.push(...rebar(song, song.measures.slice(cuts[c], cuts[c + 1]), ts));
+  for (let c = 0; c < cuts.length - 1; c++) {
+    const ms = song.measures.slice(cuts[c], cuts[c + 1]), neu = rebar(song, ms, ts), next = song.measures[cuts[c + 1]];
+    // Fallen leere Takte am Ende weg, gilt ihre Besetzung ab dem nächsten Takt
+    const lost = ms.slice(neu.length).filter((m) => m.ens).pop();
+    if (lost && next && !next.ens) next.ens = lost.ens;
+    out.push(...neu);
+  }
   song.measures.splice(from, end - from, ...out);
 }
 function rebar(song, ms, ts) {
@@ -330,8 +414,10 @@ function rebar(song, ms, ts) {
     flat[sid] = l;
     need = Math.max(need, Math.ceil(used(l) / cap));
   }
-  const out = Array.from({ length: Math.max(need, 1) }, (_, i) => ({ ...(ms[Math.min(i, ms.length - 1)]), id: i < ms.length ? ms[i].id : uid(), ts: [...ts], ev: {}, sec: undefined }));
-  out.forEach((m) => { if (!m.sec) delete m.sec; });
+  const out = Array.from({ length: Math.max(need, 1) }, (_, i) => ({ ...(ms[Math.min(i, ms.length - 1)]), id: i < ms.length ? ms[i].id : uid(), ts: [...ts], ev: {}, sec: undefined, re: undefined, ...(i < ms.length ? {} : { rs: undefined, vt: undefined, ens: undefined }) }));
+  // Wiederholungszeichen bleiben am Anfang und Ende ihres Bereichs
+  ms.forEach((m, i) => { if (m.re) out[i === ms.length - 1 ? out.length - 1 : Math.min(i, out.length - 1)].re = m.re; });
+  out.forEach((m) => { for (const k of ['sec', 're', 'rs', 'vt', 'ens']) if (!m[k]) delete m[k]; });
   if (ms[0].sec) out[0].sec = ms[0].sec;
   for (const sid of sids) {
     let t = 0;
@@ -342,7 +428,12 @@ function rebar(song, ms, ts) {
         const parts = whole ? [[e.d, e.dot]] : decompose(now, pos);
         parts.forEach(([d, dot], k) => {
           const last = left - now <= 0 && k === parts.length - 1;
-          voice(out[mi], sid).push({ id: first ? e.id : uid(), d, dot, n: e.n.map((n) => ({ ...n, t: last ? n.t : true })) });
+          const x = { id: first ? e.id : uid(), d, dot, n: e.n.map((n) => ({ ...n, t: last ? n.t : true })) };
+          if (first) for (const q of START_MARKS) if (e[q] !== undefined) x[q] = e[q];
+          if (last) for (const q of END_MARKS) if (e[q]) x[q] = e[q];
+          const art = (e.art || []).filter((q) => (q === 'fe' ? last : first));
+          if (art.length) x.art = art;
+          voice(out[mi], sid).push(x);
           first = false;
         });
         t += now;
@@ -391,14 +482,19 @@ export function validate(o) {
   const id = (v) => (/^[\w-]{1,40}$/.test(v) ? v : uid());
   const parts = o.parts.filter((p) => INSTRUMENTS[p?.inst]).map((p) => ({
     id: id(p.id), inst: p.inst, name: str(p.name, INSTRUMENTS[p.inst].name, 60), vol: num(p.vol, 0, 1, 0.8), mute: !!p.mute, solo: !!p.solo,
+    ...(Number.isFinite(p.pan) ? { pan: num(p.pan, -1, 1, 0) } : {}), ...(Number.isFinite(p.rev) ? { rev: num(p.rev, 0, 1, 0.2) } : {}),
     staves: (Array.isArray(p.staves) ? p.staves : []).filter((s) => CLEFS[s?.clef]).slice(0, 2).map((s) => ({ id: id(s.id), clef: s.clef })),
   })).filter((p) => p.staves.length);
   if (!parts.length) parts.push(newPart('piano'));
-  const sids = new Set(parts.flatMap((p) => p.staves.map((s) => s.id)));
+  const sids = new Set(parts.flatMap((p) => p.staves.map((s) => s.id))), pids = new Set(parts.map((p) => p.id));
   const measures = o.measures.filter((m) => m && typeof m === 'object').map((m) => {
     const ts = Array.isArray(m.ts) && [2, 4, 8, 16].includes(m.ts[1]) ? [Math.round(num(m.ts[0], 1, 16, 4)), m.ts[1]] : [4, 4];
     const out = { id: id(m.id), ts, ks: Math.round(num(m.ks, -7, 7, 0)), ev: {} };
     if (m.sec) { out.sec = { name: str(m.sec.name, 'Teil', 60) }; if (m.sec.tempo) out.sec.tempo = num(m.sec.tempo, 20, 300, 100); }
+    if (m.rs) out.rs = true;
+    if (m.re) out.re = Math.round(num(m.re, 2, 8, 2));
+    if (m.vt) out.vt = m.vt === 2 ? 2 : 1;
+    if (Object.hasOwn(ENSEMBLES, m.ens?.k ?? '')) out.ens = { k: m.ens.k, p: (Array.isArray(m.ens.p) ? m.ens.p : []).filter((x) => pids.has(x)) };
     for (const [sid, l] of Object.entries(m.ev || {})) {
       if (!sids.has(sid) || !Array.isArray(l)) continue;
       let t = 0;
@@ -410,61 +506,279 @@ export function validate(o) {
           if (n.f) r.f = true;
           return r;
         }),
+        ...marks(e),
       })).filter((e) => (t += evTicks(e)) <= capacity(out));
     }
     return out;
   });
+  function marks(e) {
+    const r = {};
+    if (Object.hasOwn(DYNAMICS, e.dyn ?? '')) r.dyn = e.dyn;
+    if (e.hp === '<' || e.hp === '>') r.hp = e.hp;
+    for (const k of ['hpe', 'sl', 'sle']) if (e[k]) r[k] = true;
+    const art = Array.isArray(e.art) ? Object.keys(ARTS).filter((k) => e.art.includes(k)) : [];
+    if (art.length) r.art = art;
+    if (Array.isArray(e.ly)) { const ly = e.ly.slice(0, VERSES).map((t) => str(t, '', 40)); if (ly.some(Boolean)) r.ly = ly; }
+    return r;
+  }
   if (!measures.length) measures.push(newMeasure());
   if (!measures[0].sec) measures[0].sec = { name: 'Teil 1' };
   return {
-    app: 'karls-notenatelier', v: 1, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
+    app: 'karls-notenatelier', v: 4, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
     tempo: num(o.tempo, 20, 300, 100), created: num(o.created, 0, 1e14, Date.now()), modified: num(o.modified, 0, 1e14, Date.now()), parts, measures,
   };
 }
 
+// ---------- Zeichen setzen ----------
+// Alle Ereignisse einer Notenzeile in Reihenfolge, mit Takt und Zeit im Takt
+export function lineOf(song, sid) {
+  const out = [];
+  song.measures.forEach((m, mi) => { let t = 0; (m.ev[sid] || []).forEach((e, ei) => { out.push({ e, mi, ei, t }); t += evTicks(e); }); });
+  return out;
+}
+const setFlag = (e, k, on) => { if (on) e[k] = on; else delete e[k]; };
+export function setDyn(song, id, dyn) { const f = find(song, id); if (f) setFlag(f.e, 'dyn', f.e.dyn === dyn ? null : dyn); }
+export function toggleArt(e, k) {
+  if (isRest(e) && k !== 'fe') return;
+  const l = new Set(e.art || []);
+  if (!l.delete(k)) l.add(k);
+  if (l.size) e.art = Object.keys(ARTS).filter((x) => l.has(x)); else delete e.art;
+}
+// Anfang und Ende von Gabeln (hp, hpe) und Bindebögen (sl, sle) paaren
+export function pairs(line, kind) {
+  const [a, b] = kind === 'hp' ? ['hp', 'hpe'] : ['sl', 'sle'], out = [];
+  let from = null;
+  line.forEach((x, i) => {
+    if (kind === 'hp' && x.e[a] && x.e[b] && from === null) { out.push([i, i]); return; } // Gabel unter einer einzigen Note
+    if (x.e[b] && from !== null) { out.push([from, i]); from = null; }
+    if (x.e[a]) from = i;
+  });
+  return out;
+}
+// Bogen oder Gabel zwischen zwei Noten derselben Zeile. Noch einmal gesetzt: wieder entfernt. k: 'sl', '<' oder '>'
+export function setSpan(song, idA, idB, k) {
+  const A = find(song, idA), B = find(song, idB);
+  if (!A || !B || A.sid !== B.sid) return false;
+  const line = lineOf(song, A.sid), [a, b] = k === 'sl' ? ['sl', 'sle'] : ['hp', 'hpe'], kind = k === 'sl' ? 'sl' : 'hp';
+  let i = line.findIndex((x) => x.e.id === idA), j = line.findIndex((x) => x.e.id === idB);
+  if (i > j) [i, j] = [j, i];
+  if (k === 'sl' && i === j) return false;
+  const old = pairs(line, kind).find(([x, y]) => x === i && y === j), same = old && (k === 'sl' || line[i].e.hp === k);
+  for (const [x, y] of pairs(line, kind)) if (x < j && y > i || (x === i && y === j)) { delete line[x].e[a]; delete line[y].e[b]; }
+  if (same) return true;
+  line[i].e[a] = k === 'sl' ? true : k;
+  line[j].e[b] = true;
+  return true;
+}
+export function clearSpan(song, id, kind) {
+  const f = find(song, id);
+  if (!f) return false;
+  const line = lineOf(song, f.sid), i = line.findIndex((x) => x.e.id === id), p = pairs(line, kind).find(([x, y]) => x <= i && y >= i), [a, b] = kind === 'hp' ? ['hp', 'hpe'] : ['sl', 'sle'];
+  if (!p) return false;
+  delete line[p[0]].e[a];
+  delete line[p[1]].e[b];
+  return true;
+}
+// Nach jeder Bearbeitung: übrig gebliebene halbe Bögen und Gabeln entfernen
+export function tidy(song) {
+  for (const st of allStaves(song)) {
+    const l = song.measures.flatMap((m) => m.ev[st.id] || []);
+    if (!l.some((e) => e.hp || e.hpe || e.sl || e.sle)) continue;
+    const line = l.map((e) => ({ e }));
+    for (const [kind, a, b] of [['hp', 'hp', 'hpe'], ['sl', 'sl', 'sle']]) {
+      const p = pairs(line, kind), from = new Set(p.map((x) => x[0])), to = new Set(p.map((x) => x[1]));
+      line.forEach((x, i) => { if (x.e[a] && !from.has(i)) delete x.e[a]; if (x.e[b] && !to.has(i)) delete x.e[b]; });
+    }
+  }
+}
+
+// ---------- Liedtext ----------
+// „Al-le Vög-lein“ → Silben. Ein Strich am Ende heißt: Das Wort geht weiter. „_“ lässt eine Note aus.
+export const syllables = (text) => text.replace(/\s*\n\s*/g, ' ').trim().split(/\s+/).filter(Boolean).flatMap((w) => (w.match(/[^-]+-?|-/g) || []));
+// Noten, die eine eigene Silbe bekommen (nicht die Fortsetzung eines Haltebogens)
+export function sung(song, sid) {
+  let tied = [];
+  return song.measures.flatMap((m) => m.ev[sid] || []).filter((e) => {
+    const cont = e.n.length > 0 && e.n.every((n) => tied.some((t) => t.s === n.s && t.a === n.a));
+    tied = e.n.filter((n) => n.t);
+    return e.n.length && !cont;
+  });
+}
+export function setSyllable(e, verse, text) {
+  const l = Array.from({ length: Math.max(verse + 1, e.ly?.length || 0) }, (_, i) => e.ly?.[i] || '');
+  l[verse] = text.slice(0, 40);
+  while (l.length && !l[l.length - 1]) l.pop();
+  if (l.length) e.ly = l; else delete e.ly;
+}
+// Text ab einer Note verteilen. Liefert, wie viele Silben keinen Platz fanden.
+export function layText(song, sid, text, verse = 0, fromId = null) {
+  const s = syllables(text), l = sung(song, sid), at = Math.max(0, fromId ? l.findIndex((e) => e.id === fromId) : 0);
+  s.forEach((x, i) => { if (l[at + i]) setSyllable(l[at + i], verse, x === '_' ? '' : x); });
+  return Math.max(0, s.length - (l.length - at));
+}
+export function textOf(song, sid, verse = 0) {
+  const l = sung(song, sid).map((e) => e.ly?.[verse] || '_');
+  while (l.length && l[l.length - 1] === '_') l.pop();
+  return l.join(' ').replace(/- /g, '-');
+}
+
+// ---------- Solo, Duett, Trio, Quartett, Tutti ----------
+export function ensembles(song) {
+  const out = [];
+  song.measures.forEach((m, i) => { if (m.ens) { if (out.length) out[out.length - 1].end = i; out.push({ start: i, end: song.measures.length, k: m.ens.k, p: m.ens.p }); } });
+  return out;
+}
+export const ensembleAt = (song, mi) => ensembles(song).find((x) => mi >= x.start && mi < x.end) || null;
+// null = alle spielen
+export const playersAt = (song, mi) => { const x = ensembleAt(song, mi); return x && x.k !== 'tutti' && x.p.length ? new Set(x.p) : null; };
+// k = null entfernt die Kennzeichnung in diesem Bereich
+export function setEnsemble(song, from, to, k, p = []) {
+  const after = ensembleAt(song, to), ms = song.measures, before = from ? ensembleAt(song, from - 1) : null;
+  for (let i = from; i <= to; i++) delete ms[i].ens;
+  if (k) ms[from].ens = { k, p: k === 'tutti' ? [] : [...p] };
+  else if (before && before.k !== 'tutti') ms[from].ens = { k: 'tutti', p: [] };
+  if (to + 1 < ms.length && !ms[to + 1].ens) {
+    const next = after && after.start < from ? { k: after.k, p: [...after.p] } : { k: 'tutti', p: [] };
+    if (k && (k !== 'tutti' || next.k !== 'tutti')) ms[to + 1].ens = next;
+    else if (!k && next.k !== 'tutti') ms[to + 1].ens = next;
+  }
+  return ms[from].ens;
+}
+
+// ---------- Wiederholungen: Reihenfolge, in der die Takte klingen ----------
+export function playOrder(song) {
+  const ms = song.measures, out = [];
+  let start = 0, pass = 1, i = 0, volta = false;
+  while (i < ms.length && out.length < 20000) {
+    const m = ms[i];
+    if ((m.rs && i !== start) || (volta && !m.vt && pass > 1)) { start = i; pass = 1; }
+    volta = !!m.vt;
+    if (m.vt && m.vt < pass) { i++; continue; } // 1. Klammer beim zweiten Mal auslassen
+    out.push(i);
+    if (m.re) {
+      if (pass < m.re) { pass++; i = start; volta = false; continue; }
+      start = i + 1;
+      pass = 1;
+    }
+    i++;
+  }
+  return out;
+}
+
+// ---------- Dynamik: Verlauf der Lautstärke einer Notenzeile ----------
+// Liefert Stützstellen [Zeit in der Partitur, Faktor]; dazwischen gerade Linien, gleiche Zeit = Sprung.
+function dynCurve(line, at) {
+  const pts = [], P = pairs(line, 'hp'), time = (i) => at[line[i].mi] + line[i].t, end = (i) => time(i) + evTicks(line[i].e);
+  let now = 'mf';
+  line.forEach((x, i) => {
+    if (x.e.dyn) { now = x.e.dyn; pts.push([time(i), DYNAMICS[now], 1]); }
+    const p = P.find((q) => q[0] === i);
+    if (!p) return;
+    const up = x.e.hp === '<', j = p[1];
+    // Ziel: das nächste Zeichen am Ende der Gabel, sonst zwei Stufen lauter oder leiser
+    const goal = (j > i && line[j].e.dyn) || line[j + 1]?.e.dyn, lv = LEVELS.indexOf(now);
+    let to = goal, stop = j > i && line[j].e.dyn ? time(j) : end(j);
+    if (!to || (up ? LEVELS.indexOf(to) <= lv : LEVELS.indexOf(to) >= lv)) { to = LEVELS[Math.max(0, Math.min(5, lv + (up ? 2 : -2)))]; if (to === now) to = null; }
+    pts.push([time(i), DYNAMICS[now], 1], [stop, to ? DYNAMICS[to] : DYNAMICS[now] * (up ? 1.2 : 0.7), 0]);
+    if (to) now = to;
+  });
+  return pts.sort((a, b) => a[0] - b[0]);
+}
+function curveAt(pts, t) {
+  let a = null;
+  for (let i = 0; i < pts.length && pts[i][0] <= t; i++) a = i;
+  if (a === null) return 1;
+  const n = pts[a + 1];
+  if (!n || n[2] || n[0] === pts[a][0]) return pts[a][1];
+  return pts[a][1] + ((t - pts[a][0]) / (n[0] - pts[a][0])) * (n[1] - pts[a][1]);
+}
+
 // ---------- Für die Wiedergabe übersetzen ----------
+// Zeiten laufen so, wie das Lied klingt: Wiederholungen sind ausgeschrieben. order[i] = Takt, at[i] = Beginn.
+// starts[mi] = erster Einsatz des Takts mi.
+const HOLD = 0.5; // Fermate: halbes Tempo, also doppelt so lang
 export function compile(song) {
-  const starts = [], tempos = [];
-  let t = 0, bpm = null;
-  for (const m of song.measures) {
-    starts.push(t);
-    const b = m.sec ? m.sec.tempo || song.tempo : bpm ?? song.tempo;
-    if (b !== bpm) tempos.push({ tick: t, bpm: (bpm = b) });
-    t += capacity(m);
+  const order = playOrder(song), at = [], starts = song.measures.map(() => -1), len = song.measures.length;
+  let bpm = null;
+  const bpms = song.measures.map((m) => (bpm = m.sec ? m.sec.tempo || song.tempo : bpm ?? song.tempo));
+  // Fermaten: Haltestellen je Takt, für alle Stimmen gemeinsam
+  const holds = song.measures.map((m) => {
+    const l = [];
+    for (const evs of Object.values(m.ev)) { let t = 0; for (const e of evs) { const d = evTicks(e); if (has(e, 'fe')) l.push([t, t + d]); t += d; } }
+    l.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const [a, b] of l) { const z = out[out.length - 1]; if (z && a < z[1]) z[1] = Math.max(z[1], b); else out.push([a, b]); }
+    return out;
+  });
+  const tempos = [], tempo = (tick, b) => { const z = tempos[tempos.length - 1]; if (z && z.tick === tick) z.bpm = b; else if (!z || z.bpm !== b) tempos.push({ tick, bpm: b }); };
+  let t = 0;
+  for (const mi of order) {
+    at.push(t);
+    if (starts[mi] < 0) starts[mi] = t;
+    tempo(t, bpms[mi]);
+    for (const [a, b] of holds[mi]) { tempo(t + a, bpms[mi] * HOLD); if (b < capacity(song.measures[mi])) tempo(t + b, bpms[mi]); }
+    t += capacity(song.measures[mi]);
   }
   const total = t;
+  for (let i = len - 1, n = total; i >= 0; i--) if (starts[i] < 0) starts[i] = n; else n = starts[i];
+  for (let i = tempos.length - 1; i > 0; i--) if (tempos[i].bpm === tempos[i - 1].bpm) tempos.splice(i, 1);
   let sec = 0;
   tempos.forEach((x, i) => { if (i) sec += ((x.tick - tempos[i - 1].tick) / 480) * (60 / tempos[i - 1].bpm); x.sec = sec; });
-  const toSec = (tick) => { let x = tempos[0]; for (const y of tempos) if (y.tick <= tick) x = y; return x.sec + ((tick - x.tick) / 480) * (60 / x.bpm); };
-  const toTick = (s) => { let x = tempos[0]; for (const y of tempos) if (y.sec <= s) x = y; return x.tick + (s - x.sec) * (x.bpm / 60) * 480; };
+  const seg = (key, v) => { let a = 0, b = tempos.length - 1; while (a < b) { const c = (a + b + 1) >> 1; if (tempos[c][key] <= v) a = c; else b = c - 1; } return tempos[a]; };
+  const toSec = (tick) => { const x = seg('tick', tick); return x.sec + ((tick - x.tick) / 480) * (60 / x.bpm); };
+  const toTick = (s) => { const x = seg('sec', s); return x.tick + (s - x.sec) * (x.bpm / 60) * 480; };
 
-  const notes = [], spans = [];
+  // Partiturzeit (ohne Wiederholungen) für Dynamik, die über Takte läuft
+  const flat = [];
+  let f = 0;
+  for (const m of song.measures) { flat.push(f); f += capacity(m); }
+  const curves = {}, slurs = {};
+  for (const p of song.parts) {
+    const own = p.staves.map((st) => { const line = lineOf(song, st.id), s = new Map(); for (const [a, b] of pairs(line, 'sl')) for (let i = a; i < b; i++) s.set(line[i].e.id, true); slurs[st.id] = s; return dynCurve(line, flat); });
+    // Ein Zeichen in einer Hand gilt für beide, solange die andere keine eigenen hat
+    p.staves.forEach((st, i) => { curves[st.id] = own[i].length ? own[i] : own.find((c) => c.length) || []; });
+  }
+
+  const notes = [], spans = [], quiet = song.measures.map((_, mi) => playersAt(song, mi));
   for (const st of allStaves(song)) {
+    const curve = curves[st.id], slur = slurs[st.id];
     let open = [];
-    song.measures.forEach((m, mi) => {
-      let p = starts[mi];
+    order.forEach((mi, k) => {
+      const m = song.measures[mi];
+      if (quiet[mi] && !quiet[mi].has(st.part.id)) { open = []; return; }
+      let p = at[k];
       for (const e of m.ev[st.id] || []) {
-        const len = evTicks(e), next = [];
-        if (e.n.length) spans.push({ t: p, end: p + len, id: e.id });
-        const down = p === starts[mi];
+        const ticks = evTicks(e), next = [], inBar = p - at[k], score = flat[mi] + inBar;
+        if (e.n.length) spans.push({ t: p, end: p + ticks, id: e.id, part: st.part.id, sid: st.id });
         for (const n of e.n) {
-          const midi = noteMidi(n, st.clef), prev = open.find((o) => o.midi === midi && o.t + o.dur === p);
-          let o = prev;
-          if (o) o.dur += len;
-          else notes.push(o = { t: p, dur: len, midi, part: st.part.id, vel: down ? 0.92 : (p - starts[mi]) % 480 === 0 ? 0.84 : 0.76 });
+          const midi = noteMidi(n, st.clef);
+          let o = open.find((x) => x.midi === midi && x.t + x.dur === p);
+          if (o) o.dur += ticks;
+          else {
+            notes.push(o = { t: p, dur: ticks, midi, part: st.part.id, vel: inBar === 0 ? 0.92 : inBar % 480 === 0 ? 0.84 : 0.76, amp: curve.length ? curveAt(curve, score) : 1, score });
+            if (has(e, 'ac')) { o.amp *= 1.45; o.vel = Math.min(1, o.vel + 0.08); }
+            if (has(e, 'st')) o.gate = 0.45;
+          }
+          if (curve.length) o.last = score + ticks;
+          o.leg = slur.has(e.id);
           if (n.t) next.push(o);
         }
         open = next;
-        p += len;
+        p += ticks;
       }
     });
+    // Ändert sich die Lautstärke, während ein Ton klingt, bekommt er einen Verlauf
+    if (curve.length) for (const o of notes) if (o.last !== undefined) {
+      const inner = curve.filter(([x]) => x > o.score && x < o.last), a = curveAt(curve, o.score), k = o.amp / a, end = curveAt(curve, o.last - 1);
+      if (inner.length || Math.abs(end - a) > 0.02) o.env = [...inner.map(([x]) => [x - o.score, curveAt(curve, x) * k]), [o.last - o.score, end * k]];
+      delete o.last;
+    }
   }
+  for (const o of notes) { delete o.score; delete o.last; if (!o.leg) delete o.leg; o.s = toSec(o.t); o.e = toSec(o.t + o.dur); }
   notes.sort((a, b) => a.t - b.t);
   spans.sort((a, b) => a.t - b.t);
   const beats = [];
-  song.measures.forEach((m, mi) => {
-    const step = 1920 / m.ts[1];
-    for (let i = 0; i < m.ts[0]; i++) beats.push({ t: starts[mi] + i * step, strong: i === 0 });
-  });
-  return { notes, spans, beats, starts, tempos, total, toSec, toTick, seconds: toSec(total) };
+  order.forEach((mi, k) => { const m = song.measures[mi], step = 1920 / m.ts[1]; for (let i = 0; i < m.ts[0]; i++) beats.push({ t: at[k] + i * step, strong: i === 0 }); });
+  const stepAt = (tick) => { let a = 0, b = order.length - 1; while (a < b) { const c = (a + b + 1) >> 1; if (at[c] <= tick) a = c; else b = c - 1; } return a; };
+  return { notes, spans, beats, starts, tempos, total, order, at, stepAt, toSec, toTick, seconds: toSec(total) };
 }
