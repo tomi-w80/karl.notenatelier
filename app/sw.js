@@ -1,6 +1,6 @@
 // Offline-Betrieb. Alles kommt zuerst aus dem Speicher, damit die App auch bei schlechtem Netz sofort startet.
 // Beim Bauen setzt build.mjs für DEV eine Prüfsumme ein: Ändert sich eine Datei, lädt der Browser die neue Fassung
-// im Hintergrund, und sie gilt ab dem nächsten Öffnen. Klänge und Schriften liegen getrennt und bleiben erhalten.
+// im Hintergrund, und die Seite lädt sich damit gleich neu (watchUpdate in app.js). Klänge und Schriften liegen getrennt und bleiben erhalten.
 const CACHE = 'notenatelier-DEV';
 const STILL = 'notenatelier-klang-1';
 const CORE = ['./', 'app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-180.png',
@@ -42,12 +42,23 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('notenatelier-') && k !== CACHE && k !== STILL) await caches.delete(k);
+    const old = (await caches.keys()).filter((k) => k.startsWith('notenatelier-') && k !== CACHE && k !== STILL);
+    for (const k of old) await caches.delete(k);
     await self.clients.claim();
+    if (old.length) renewOld(); // nicht darauf warten: Das Neuladen braucht den fertigen Service Worker
   })());
   // Alle Klänge im Hintergrund laden, damit auch neue Instrumente offline spielen. Nicht darauf warten.
   loadSounds();
 });
+// Offene Seiten aus Fassungen vor 4.1 kennen das Neuladen noch nicht und antworten nicht. Die lädt der Service Worker neu,
+// das Lied sichern sie beim Verlassen selbst.
+async function renewOld() {
+  for (const c of await self.clients.matchAll({ type: 'window' })) {
+    const m = new MessageChannel();
+    const knows = await new Promise((r) => { m.port1.onmessage = () => r(true); setTimeout(() => r(false), 4000); c.postMessage('neu', [m.port2]); });
+    if (!knows) await c.navigate(c.url).catch(() => {});
+  }
+}
 let loading = null;
 const loadSounds = () => (loading ??= (async () => {
   const c = await caches.open(STILL);

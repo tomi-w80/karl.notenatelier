@@ -23,7 +23,7 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '4.0';
+const VERSION = '4.1';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
@@ -1550,6 +1550,23 @@ function wire() {
     try { const s = await store.get(song.id); if (s && s.modified > song.modified && !dirty) { await openSong(s); toast('Neueren Stand aus einem anderen Fenster geladen.'); } } catch { /* egal */ }
   });
 }
+// Neue Fassung der App: sofort neu laden, aber nur, solange hier noch nichts geändert wurde und niemand gerade etwas tut.
+// Sonst gilt sie ab dem nächsten Öffnen, damit Rückgängig und die laufende Arbeit erhalten bleiben.
+function watchUpdate() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return;
+  let touched = 0;
+  for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(t, () => { touched = performance.now(); }, { capture: true, passive: true });
+  // Der Service Worker fragt nach. Nur Fassungen, die das hier noch nicht können, lädt er selbst neu.
+  sw.addEventListener('message', (e) => { if (e.data === 'neu') e.ports[0]?.postMessage('selbst'); });
+  if (!sw.controller) return; // allererstes Öffnen, da ist schon alles neu
+  const renew = async () => {
+    if (undo.length || redo.length) { toast('Eine neue Version ist da. Du bekommst sie beim nächsten Öffnen.'); return; }
+    if (player.playing || document.querySelector('dialog[open]') || performance.now() - touched < 1500) { setTimeout(renew, 700); return; }
+    store.saveDraft(song); await flush(); location.reload();
+  };
+  sw.addEventListener('controllerchange', renew, { once: true });
+}
 async function start() {
   buildTools();
   wire();
@@ -1571,6 +1588,7 @@ async function start() {
   store.pref('version', VERSION);
   if (store.pref('keys') && !small()) { keys.show(true); buttons(); }
   setTimeout(() => needNet().catch(() => {}), 1200);
+  watchUpdate();
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).then((r) => r.active?.postMessage('klang')).catch((e) => console.warn(e));
 }
 start().catch((e) => { console.error(e); toast('Beim Start ist etwas schiefgegangen. Lade die Seite neu.', true, 10000); });
