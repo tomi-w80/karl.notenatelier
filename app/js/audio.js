@@ -5,19 +5,45 @@ const NOTES = {
   piano: 'A0 C1 Ds1 Fs1 A1 C2 Ds2 Fs2 A2 C3 Ds3 Fs3 A3 C4 Ds4 Fs4 A4 C5 Ds5 Fs5 A5 C6 Ds6 Fs6 A6 C7 Ds7 Fs7 A7 C8',
   guitar: 'E2 G2 Bb2 Db3 E3 G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 Db6',
   bass: 'B0 E1 A1 D2 G2 C3 F3 Bb3 Eb4 Ab4',
-  violin: 'G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 Db6 E6 G6 Bb6 E7',
+  violin: 'G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 Db6 E6 G6 E7',
   cello: 'C2 Eb2 Gb2 A2 C3 Eb3 Gb3 A3 C4 Eb4 Gb4 A4 C5 Eb5 A5',
   flute: 'B3 D4 F4 Ab4 B4 D5 F5 Ab5 B5 D6 F6 Ab6 C7',
   organ: 'C2 F2 Bb2 Eb3 Ab3 Db4 Gb4 B4 E5 A5 D6 G6 C7',
   trumpet: 'E3 G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 D6',
   drums: 'C2 D2 Gb2 Ab2 Bb2 F2 A2 B2 C3 Db3 Eb3 Db2 Eb2',
+  viola: 'C3 E3 Ab3 C4 E4 Ab4 C5 E5 Ab5 C6 E6',
+  contrabass: 'C1 E1 Ab1 C2 E2 Ab2 C3 E3 Ab3',
+  clarinet: 'D3 Gb3 Bb3 D4 Gb4 Bb4 D5 Gb5 Bb5 D6 Gb6',
+  oboe: 'Bb3 D4 Gb4 Bb4 D5 Gb5 Bb5 D6 Gb6',
+  bassoon: 'Bb1 D2 Gb2 Bb2 D3 Gb3 Bb3 D4 Gb4 Bb4',
+  piccolo: 'D5 Gb5 Bb5 D6 Gb6 Bb6 D7 Gb7 Bb7',
+  sax: 'Db3 F3 A3 Db4 F4 A4 Db5 F5 A5',
+  horn: 'B1 Eb2 G2 B2 Eb3 G3 B3 Eb4 G4 B4 Eb5 F5',
+  trombone: 'E2 Ab2 C3 E3 Ab3 C4 E4 Ab4 C5',
+  tuba: 'D1 Gb1 Bb1 D2 Gb2 Bb2 D3 Gb3 Bb3 D4',
+  harp: 'C1 F1 Bb1 Eb2 Ab2 Db3 Gb3 B3 E4 A4 D5 G5 C6 F6 Bb6',
+  timpani: 'C2 E2 Ab2 C3 E3 Ab3 C4',
+  glockenspiel: 'G5 C6 F6 Bb6 Eb7 Ab7 C8',
+  xylophone: 'F4 Bb4 Eb5 Ab5 Db6 Gb6 B6 E7 A7 C8',
+  choir: 'E2 Ab2 C3 E3 Ab3 C4 E4 Ab4 C5 E5 Ab5 C6',
 };
 const SOUND = { // gain: Grundlautstärke, rel: Ausklang in s, loop: gehaltener Ton
   piano: { gain: 1, rel: 0.28, wet: 0.16 }, guitar: { gain: 1, rel: 0.2, wet: 0.14 }, bass: { gain: 1.15, rel: 0.12, wet: 0.04 },
   violin: { gain: 0.72, rel: 0.2, loop: true, wet: 0.24, soft: 0.03 }, cello: { gain: 0.85, rel: 0.24, loop: true, wet: 0.22, soft: 0.03 },
   flute: { gain: 0.62, rel: 0.14, loop: true, wet: 0.24 }, organ: { gain: 0.5, rel: 0.12, loop: true, wet: 0.3 },
   trumpet: { gain: 0.66, rel: 0.12, loop: true, wet: 0.18 }, drums: { gain: 1, rel: 0.3, wet: 0.08 }, synth: { gain: 0.3, rel: 0.22, wet: 0.15 },
+  viola: { gain: 0.76, rel: 0.22, loop: true, wet: 0.24, soft: 0.035 }, contrabass: { gain: 1, rel: 0.25, loop: true, wet: 0.18, soft: 0.03 },
+  clarinet: { gain: 0.62, rel: 0.13, loop: true, wet: 0.24, soft: 0.015 }, oboe: { gain: 0.55, rel: 0.13, loop: true, wet: 0.24, soft: 0.015 },
+  bassoon: { gain: 0.72, rel: 0.14, loop: true, wet: 0.22, soft: 0.015 }, piccolo: { gain: 0.42, rel: 0.13, loop: true, wet: 0.24, soft: 0.01 },
+  sax: { gain: 0.62, rel: 0.14, loop: true, wet: 0.2, soft: 0.012 }, horn: { gain: 0.74, rel: 0.2, loop: true, wet: 0.32, soft: 0.02 },
+  trombone: { gain: 0.72, rel: 0.15, loop: true, wet: 0.24, soft: 0.012 }, tuba: { gain: 0.95, rel: 0.18, loop: true, wet: 0.2, soft: 0.015 },
+  harp: { gain: 0.95, rel: 0.7, wet: 0.28 }, timpani: { gain: 1.25, rel: 0.9, wet: 0.3 }, glockenspiel: { gain: 0.5, rel: 1.1, wet: 0.3 }, xylophone: { gain: 0.75, rel: 0.4, wet: 0.2 },
+  choir: { gain: 0.72, rel: 0.3, loop: true, wet: 0.4, soft: 0.06 },
 };
+const bankOf = (inst) => INSTRUMENTS[inst]?.bank || inst;
+const FULL_WET = 0.7; // Hallregler ganz rechts
+export const panOf = (p) => p.pan ?? INSTRUMENTS[p.inst].pan;
+export const revOf = (p) => p.rev ?? SOUND[bankOf(p.inst)].wet / FULL_WET;
 const PC = { C: 0, Db: 1, D: 2, Ds: 3, Eb: 3, E: 4, F: 5, Fs: 6, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
 const toMidi = (n) => PC[n.slice(0, -1)] + 12 * (+n.slice(-1) + 1);
 
@@ -26,6 +52,7 @@ const banks = {};
 let decoder = null;
 export function loadInstrument(inst) {
   if (inst === 'synth') return Promise.resolve([]);
+  inst = bankOf(inst);
   return (banks[inst] ??= (async () => {
     decoder ??= new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
     const list = await Promise.all(NOTES[inst].split(' ').map(async (n) => {
@@ -99,22 +126,27 @@ export function mixer(ctx) {
         if (!c || c.inst !== p.inst) {
           c = chans[p.id] = { inst: p.inst, g: ctx.createGain(), send: ctx.createGain() };
           let end = c.g;
-          if (ctx.createStereoPanner) { end = ctx.createStereoPanner(); end.pan.value = INSTRUMENTS[p.inst].pan; c.g.connect(end); }
-          c.send.gain.value = SOUND[p.inst].wet;
+          if (ctx.createStereoPanner) { end = c.pan = ctx.createStereoPanner(); c.g.connect(end); }
           end.connect(out); end.connect(c.send); c.send.connect(rev);
           now = true;
         }
         const v = p.mute || (solo && !p.solo) ? 0 : p.vol * p.vol * 1.5;
-        if (now) c.g.gain.value = v; else c.g.gain.setTargetAtTime(v, ctx.currentTime, 0.02);
+        const to = (q, x) => { if (now) { q.cancelScheduledValues?.(0); q.value = x; } else q.setTargetAtTime(x, ctx.currentTime, 0.02); };
+        to(c.g.gain, v);
+        if (c.pan) to(c.pan.pan, panOf(p));
+        to(c.send.gain, revOf(p) * FULL_WET);
       }
+      out.gain.value = 0.95 * Math.min(1, Math.sqrt(8 / song.parts.length)); // großes Orchester: Platz nach oben lassen
     },
     chan: (id) => chans[id]?.g || out,
   };
 }
 
 // Einen Ton erzeugen. dur = Infinity: klingt, bis stop() gerufen wird.
-export function voice(ctx, dest, inst, midi, when, dur, vel = 0.8) {
-  const S = SOUND[inst], g = ctx.createGain(), level = S.gain * (0.25 + 0.75 * vel * vel) * (inst === 'drums' ? 0.9 : 1), src = [];
+// amp: Lautstärke aus der Dynamik (1 = mf) · env: [[Sekunden, amp], …], wenn sie sich im Ton ändert
+export function voice(ctx, dest, inst, midi, when, dur, vel = 0.8, amp = 1, env = null) {
+  inst = bankOf(inst);
+  const S = SOUND[inst], g = ctx.createGain(), level = S.gain * (0.25 + 0.75 * vel * vel) * (inst === 'drums' ? 0.9 : 1) * amp, src = [];
   let len = Infinity;
   if (inst === 'synth') {
     const f = 440 * 2 ** ((midi - 69) / 12), lp = ctx.createBiquadFilter();
@@ -144,7 +176,19 @@ export function voice(ctx, dest, inst, midi, when, dur, vel = 0.8) {
   const at = inst === 'synth' ? 0.012 : S.soft || 0.002;
   g.gain.setValueAtTime(0, when);
   g.gain.linearRampToValueAtTime(level, when + at);
-  g.connect(dest);
+  let tail = g;
+  if (amp < 0.7 && !env && inst !== 'synth') { // leise gespielt klingt auch weicher
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 0.3; lp.frequency.value = 2200 + amp * 11000;
+    tail.connect(lp); tail = lp;
+  }
+  if (env) {
+    const e = ctx.createGain();
+    e.gain.setValueAtTime(1, when);
+    for (const [s, a] of env) e.gain.linearRampToValueAtTime(a / amp, when + Math.max(0.01, s));
+    tail.connect(e); tail = e;
+  }
+  tail.connect(dest);
   const v = {
     end: when + len,
     stop(t, rel = S.rel) {
@@ -159,9 +203,14 @@ export function voice(ctx, dest, inst, midi, when, dur, vel = 0.8) {
     },
     kill() { try { g.gain.cancelScheduledValues(0); g.gain.value = 0; src.forEach((o) => o.stop()); } catch { /* schon beendet */ } },
   };
-  src[0].onended = () => { g.disconnect(); };
+  src[0].onended = () => { g.disconnect(); if (tail !== g) tail.disconnect(); };
   if (inst === 'drums') { if (len < Infinity) src[0].stop(when + len + 0.05); } else if (dur < Infinity) v.stop(when + Math.max(0.05, dur));
   return v;
+}
+// Eine Note aus compile() zum Klingen bringen: Staccato kurz, unter Bögen gebunden
+function sound(ctx, mix, C, inst, n, when) {
+  const len = n.e - n.s, dur = n.gate ? Math.max(0.07, len * n.gate) : n.leg ? len + 0.04 : len * 0.97;
+  return voice(ctx, mix.chan(n.part), inst, n.midi, when, dur, n.vel, n.amp, n.env?.map(([t, a]) => [C.toSec(n.t + t) - n.s, a]));
 }
 function click(ctx, dest, when, strong) {
   const o = ctx.createOscillator(), g = ctx.createGain();
@@ -246,11 +295,10 @@ export class Player {
   schedule(a, b, base) {
     const { C, ctx, mix, song } = this, inst = {};
     for (const p of song.parts) inst[p.id] = p.inst;
-    for (const n of C.notes) {
-      const s = C.toSec(n.t);
-      if (s < a - 1e-6) continue;
-      if (s >= b - 1e-6) break;
-      const v = voice(ctx, mix.chan(n.part), inst[n.part], n.midi, Math.max(ctx.currentTime, base + s), (C.toSec(n.t + n.dur) - s) * 0.97, n.vel);
+    let i = 0, z = C.notes.length;
+    while (i < z) { const m = (i + z) >> 1; if (C.notes[m].s < a - 1e-6) i = m + 1; else z = m; }
+    for (; i < C.notes.length && C.notes[i].s < b - 1e-6; i++) {
+      const n = C.notes[i], v = sound(ctx, mix, C, inst[n.part], n, Math.max(ctx.currentTime, base + n.s));
       if (v) this.live.add(v);
     }
     if (this.metro) for (const x of C.beats) { const s = C.toSec(x.t); if (s >= a - 1e-6 && s < b - 1e-6) this.live.add(click(ctx, mix.out, base + s, x.strong)); }
@@ -282,7 +330,7 @@ export async function songWav(song, progress = () => {}) {
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, length, rate), mix = mixer(ctx);
   mix.set(song, true);
   const inst = Object.fromEntries(song.parts.map((p) => [p.id, p.inst]));
-  for (const n of C.notes) { const s = C.toSec(n.t); voice(ctx, mix.chan(n.part), inst[n.part], n.midi, s + 0.05, (C.toSec(n.t + n.dur) - s) * 0.97, n.vel); }
+  for (const n of C.notes) sound(ctx, mix, C, inst[n.part], n, n.s + 0.05);
   const tick = setInterval(() => progress(Math.min(0.99, ctx.currentTime / (length / rate))), 200);
   const buf = await new Promise((ok, no) => { ctx.oncomplete = (e) => ok(e.renderedBuffer); ctx.startRendering()?.catch?.(no); });
   clearInterval(tick);

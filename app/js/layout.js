@@ -3,13 +3,20 @@
 //   ['g', Zeichen, x, y, Größe]  ['l', x1, y1, x2, y2, Stärke]  ['p', [x, y, …]] gefüllte Fläche
 //   ['c', x1, y1, cx1, cy1, cx2, cy2, x2, y2, Dicke] Bogen     ['t', Text, x, y, Größe, Anker, Schrift]
 import G from './glyphs.js';
-import { CLEFS, INSTRUMENTS, allStaves, capacity, drumAt, evTicks, isRest, keyAlter, newEvent, restsFor, sections, used } from './model.js';
+import { CLEFS, ENSEMBLES, INSTRUMENTS, allStaves, capacity, drumAt, evTicks, hasArt, isRest, keyAlter, lineOf, newEvent, pairs, playersAt, restsFor, sections, used } from './model.js';
 
 const HEAD = 1.18, STEM = 0.12, LINE = 0.11;
 const FLAGS = { 8: 1, 16: 2, 32: 3 };
 const spread = (dt) => 1.75 + 1.0 * Math.log2(Math.max(60, dt) / 60);
 // Reihenfolge der Vorzeichen einer Tonart auf den Linien (Abstand zur untersten Linie, Violinschlüssel)
 const KEY_POS = { sharp: [8, 5, 9, 6, 3, 7, 4], flat: [4, 7, 3, 6, 2, 5, 1] };
+
+const DYN = { pp: 'dynPP', p: 'dynP', mp: 'dynMP', mf: 'dynMF', f: 'dynF', ff: 'dynFF' };
+const LYRIC = 1.75;
+
+// Breite eines Textes in Times (Tausendstel der Schriftgröße, ab dem Leerzeichen)
+const TIMES = [250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444, 921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722, 556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500, 333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500, 500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444];
+export const textWidth = (s, size) => [...String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')].reduce((a, c) => a + (TIMES[c.charCodeAt(0) - 32] || 500), 0) * size / 1000;
 
 const headGlyph = (d, x) => (x ? { 1: 'noteheadXWhole', 2: 'noteheadXHalf' }[d] || 'noteheadXBlack' : { 1: 'noteheadWhole', 2: 'noteheadHalf' }[d] || 'noteheadBlack');
 const ACC = { '-2': 'dflat', '-1': 'flat', 0: 'natural', 1: 'sharp', 2: 'dsharp' };
@@ -84,6 +91,11 @@ function shape(v) {
   v.R = w + right + (v.e.dot ? 0.95 : 0);
   if (FLAGS[v.e.d] && !v.beam && v.up) v.R = Math.max(v.R, w + 1.05);
   v.dotX = w + right + 0.42;
+  if (v.e.ly) { // Silben brauchen Platz
+    const t = Math.max(...v.e.ly.map((x) => textWidth(x, LYRIC)));
+    v.L = Math.max(v.L, t / 2 - w / 2);
+    v.R = Math.max(v.R, t / 2 + w / 2 + 0.35);
+  }
 }
 
 function measureSpacing(song, m, staves, min) {
@@ -101,7 +113,8 @@ function measureSpacing(song, m, staves, min) {
   let x = 0;
   col.forEach((c, i) => { c.x = x; const n = col[i + 1]; x += Math.max(spread((n ? n.t : cap) - c.t), c.R + (n ? n.L : 0) + 0.45); });
   const lead = 1.1 + col[0].L;
-  return { m, evs, col, lead, body: x, w: Math.max(lead + x, min) };
+  const tail = m.re ? 1.2 : 0;
+  return { m, evs, col, lead, tail, body: x, w: Math.max(lead + x, min) + tail };
 }
 
 const keyWidth = (ks) => (ks ? Math.abs(ks) * (ks > 0 ? 1.0 : 0.88) + 0.7 : 0);
@@ -110,8 +123,8 @@ const timeWidth = ([a, b]) => Math.max(...[a, b].map((n) => [...String(n)].reduc
 
 function drawKey(cmds, ks, clef, x, y, cancelFrom = 0) {
   if (clef === 'perc') return;
-  const shift = CLEFS[clef].glyph.startsWith('f') ? 1 : 0;
-  const pos = (type, i) => y + (8 - KEY_POS[type][i]) / 2 + shift;
+  const shift = { fClef: 1, fClef8vb: 1 }[CLEFS[clef].glyph] || { alto: 0.5, tenor: -0.5 }[clef] || 0;
+  const pos = (type, i) => (clef === 'tenor' && type === 'sharp' ? y + (8 - [2, 6, 3, 7, 4, 8, 5][i]) / 2 : y + (8 - KEY_POS[type][i]) / 2 + shift);
   if (cancelFrom) {
     const type = cancelFrom > 0 ? 'sharp' : 'flat', all = Math.sign(cancelFrom) !== Math.sign(ks);
     for (let i = all ? 0 : Math.abs(ks); i < Math.abs(cancelFrom); i++) { cmds.push(['g', 'natural', x, pos(type, i), 1]); x += 0.75; }
@@ -197,11 +210,90 @@ function drawBeam(group) {
   return { c, y0: lo - 0.3, y1: hi + 0.3 };
 }
 
+// ---------- Zeichen an einer Note: Staccato, Akzent, Fermate ----------
+// v.t0 und v.t1: oberster und unterster Punkt der Note mit Hals und Zeichen
+function drawArts(v) {
+  if (v.ghost) return;
+  if (v.rest) { v.t0 = v.cy - 1.4; v.t1 = v.cy + 1.4; } else {
+    const ys = v.heads.map((h) => h.y), end = v.end ?? null, dir = v.up ? 1 : -1, head = dir > 0 ? Math.max(...ys) : Math.min(...ys);
+    v.t0 = Math.min(...ys) - 0.5; v.t1 = Math.max(...ys) + 0.5;
+    if (end !== null) { v.t0 = Math.min(v.t0, end); v.t1 = Math.max(v.t1, end); }
+    let y = head;
+    if (hasArt(v.e, 'st')) {
+      y += dir;
+      if (Number.isInteger(y) && y >= 0 && y <= 4) y += dir * 0.5;
+      v.cmds.push(['g', 'staccUp', v.x + v.w / 2 - 0.168, y + 0.168, 1]);
+    }
+    if (hasArt(v.e, 'ac')) {
+      y = dir > 0 ? Math.max(4.45, y + 0.75) : Math.min(-0.45, y - 0.75);
+      v.cmds.push(['g', dir > 0 ? 'accentDown' : 'accentUp', v.x + v.w / 2 - 0.678, y, 1]);
+      y += dir;
+    }
+    if (y !== head) { if (dir > 0) v.t1 = Math.max(v.t1, y + 0.2); else v.t0 = Math.min(v.t0, y - 0.2); }
+  }
+  if (hasArt(v.e, 'fe')) {
+    const w = v.rest ? G[REST[v.e.d][0]].a : v.w, y = Math.min(-0.7, v.t0 - 0.4);
+    v.cmds.push(['g', 'fermataUp', v.x + w / 2 - 1.21, y, 1]);
+    v.t0 = y - 1.32;
+  }
+}
+
+// ---------- Bögen, Lautstärke, Gabeln und Liedtext einer Notenzeile in einem System ----------
+function rowMarks(row, spans, S) {
+  const evs = row.parts.filter((v) => v.e && !v.ghost && !v.beamOf), out = row.marks = [], wide = (v) => (v.rest ? G[REST[v.e.d][0]].a : v.w), mid = (v) => v.x + wide(v) / 2;
+  if (!evs.length) return;
+  const at0 = spans.index.get(evs[0].e.id), at1 = spans.index.get(evs[evs.length - 1].e.id), x0 = S.measures[0].cx + 0.1, x1 = S.width - 0.3;
+  const part = (list) => list.filter(([a, b]) => a <= at1 && b >= at0).map(([a, b]) => ({ a: a >= at0 ? evs[a - at0] : null, b: b <= at1 ? evs[b - at0] : null, id: spans.line[a].e.id, l: evs.slice(Math.max(0, a - at0), Math.min(evs.length, b - at0 + 1)) }));
+  // Bindebögen auf der Seite der Notenköpfe
+  for (const s of part(spans.slurs)) {
+    const real = s.l.filter((v) => !v.rest);
+    if (!real.length) continue;
+    const dir = real.every((v) => v.up) ? 1 : -1, edge = (v) => (dir > 0 ? v.t1 + 0.35 : v.t0 - 0.35);
+    const xa = s.a ? mid(s.a) : x0, xb = s.b ? mid(s.b) : x1, ya = edge(s.a && !s.a.rest ? s.a : real[0]), yb = edge(s.b && !s.b.rest ? s.b : real[real.length - 1]), W = Math.max(0.5, xb - xa);
+    let rise = Math.min(2.4, 0.7 + W * 0.07);
+    for (const v of real) { const u = (mid(v) - xa) / W; if (v === s.a || v === s.b || u < 0.08 || u > 0.92) continue; rise = Math.max(rise, ((edge(v) - (ya + (yb - ya) * u)) * dir) / (3 * u * (1 - u))); }
+    rise = Math.min(rise, 9) * dir;
+    out.push({ id: s.id, c: ['c', xa, ya, xa + W * 0.25, ya + rise, xa + W * 0.75, yb + rise, xb, yb, 0.26] });
+    const top = (dir > 0 ? Math.max(ya, yb) : Math.min(ya, yb)) + rise * 0.78;
+    for (const v of s.l) if (dir > 0) v.t1 = Math.max(v.t1, top); else v.t0 = Math.min(v.t0, top);
+    if (dir > 0) row.y1 = Math.max(row.y1, top + 0.2); else row.y0 = Math.min(row.y0, top - 0.2);
+  }
+  // Lautstärke steht unter der Zeile, bei Gesang darüber, damit der Text Platz hat
+  const sung = evs.some((v) => v.e.ly), dyns = evs.filter((v) => v.e.dyn), pins = part(spans.pins);
+  if (dyns.length || pins.length) {
+    const near = (v) => dyns.some((d) => Math.abs(d.x - v.x) < 3) || pins.some((s) => s.l.includes(v)), l = evs.filter(near);
+    const y = sung ? Math.min(-1.5, ...l.map((v) => v.t0 - 1.1)) : Math.max(6.5, ...l.map((v) => v.t1 + 2)), dynX = (v) => mid(v) - G[DYN[v.e.dyn]].a / 2;
+    for (const v of dyns) out.push({ id: v.e.id, c: ['g', DYN[v.e.dyn], dynX(v), y, 1] });
+    for (const s of pins) {
+      const nx = s.b && evs[evs.indexOf(s.b) + 1], stop = s.b && s.b !== s.a && s.b.e.dyn ? dynX(s.b) - 0.4 : nx?.e.dyn ? dynX(nx) - 0.5 : s.b ? s.b.x + Math.max(wide(s.b), nx ? 0 : 1.2) : x1;
+      const a = s.a ? (s.a.e.dyn ? dynX(s.a) + G[DYN[s.a.e.dyn]].a + 0.5 : s.a.x) : x0, b = Math.max(a + 1.6, stop), up = spans.line[spans.index.get(s.id)].e.hp === '<';
+      // über den Zeilenwechsel hinweg halb offen weiterzeichnen
+      const h0 = up ? (s.a ? 0 : 0.28) : (s.a ? 0.55 : 0.3), h1 = up ? (s.b ? 0.55 : 0.3) : (s.b ? 0 : 0.28), yy = y - 0.5;
+      out.push({ id: s.id, c: ['l', a, yy - h0, b, yy - h1, 0.13] }, { id: s.id, c: ['l', a, yy + h0, b, yy + h1, 0.13] });
+    }
+    if (sung) row.y0 = Math.min(row.y0, y - 1.7); else row.y1 = Math.max(row.y1, y + 0.6);
+  }
+  if (sung) {
+    const base = Math.max(6.4, row.y1 + 1.5, ...evs.map((v) => v.t1 + 1.6)), n = Math.max(...evs.map((v) => v.e.ly?.length || 0));
+    row.ly = base;
+    for (let k = 0; k < n; k++) evs.forEach((v, i) => {
+      const t = v.e.ly?.[k];
+      if (!t) return;
+      const more = t.endsWith('-') && t.length > 1, y = base + k * 2, next = more && evs.slice(i + 1).find((z) => z.e.ly?.[k]), word = next ? t.slice(0, -1) : t;
+      out.push({ id: v.e.id, c: ['t', word, mid(v), y, LYRIC, 'middle', 'ly'] });
+      if (next) { const a = mid(v) + textWidth(word, LYRIC) / 2, b = mid(next) - textWidth(next.e.ly[k], LYRIC) / 2; if (b - a > 0.3) out.push({ id: v.e.id, c: ['t', '-', (a + b) / 2, y, LYRIC, 'middle', 'ly'] }); }
+    });
+    row.y1 = Math.max(row.y1, base + (n - 1) * 2 + 0.5);
+  }
+}
+
 // ---------- Ganzes Lied ----------
 // o.width: Breite in Zwischenräumen · o.min: Mindestbreite eines Takts · o.gap: Zusatzabstand
+// o.only: Menge von Stimmen (Id), sonst alle
 export function layout(song, o) {
-  const staves = allStaves(song), secs = sections(song), systems = [];
-  const names = o.names !== false, longName = Math.max(...song.parts.map((p) => p.name.length)) * 0.95 + 2.2;
+  const parts = o.only ? song.parts.filter((p) => o.only.has(p.id)) : song.parts, staves = allStaves(song).filter((s) => parts.includes(s.part)), secs = sections(song), systems = [];
+  const spans = new Map(staves.map((st) => { const line = lineOf(song, st.id); return [st.id, { line, index: new Map(line.map((x, i) => [x.e.id, i])), slurs: pairs(line, 'sl'), pins: pairs(line, 'hp') }]; }));
+  const names = o.names !== false, longName = Math.max(...parts.map((p) => p.name.length)) * 0.95 + 2.2;
   const nameW = (first) => (names ? (first ? Math.min(longName, 13, o.width * 0.22) : Math.min(5.8, o.width * 0.13)) : 1.4);
   let prev = null;
   secs.forEach((sec, si) => {
@@ -214,7 +306,7 @@ export function layout(song, o) {
       while (mi < sec.end) {
         const m = song.measures[mi], s = measureSpacing(song, m, staves, o.min || 0);
         s.mi = mi;
-        s.pre = 0;
+        s.pre = m.rs ? 1.3 : 0;
         if (p) {
           if (p.ks !== m.ks) { s.keyFrom = p.ks; s.pre += cancelWidth(p.ks, m.ks) + keyWidth(m.ks) + 0.6; }
           if (p.ts.join() !== m.ts.join()) { s.time = true; s.pre += timeWidth(m.ts) + 0.4; }
@@ -226,15 +318,15 @@ export function layout(song, o) {
         mi++;
       }
       prev = p;
-      systems.push(build(song, staves, items, { si, sec, first, left, head, showTime, last: mi >= sec.end, end: mi >= song.measures.length, o, natural: x }));
+      systems.push(build(song, parts, staves, spans, items, { si, sec, first, left, head, showTime, last: mi >= sec.end, end: mi >= song.measures.length, o, natural: x }));
     }
   });
   ties(song, systems, staves);
   return { systems, staves };
 }
 
-function build(song, staves, items, q) {
-  const { o, left, head } = q, fixed = left + head + items.reduce((s, i) => s + i.pre + i.lead, 0), bodies = items.reduce((s, i) => s + (i.w - i.lead), 0);
+function build(song, parts, staves, spans, items, q) {
+  const { o, left, head } = q, fixed = left + head + items.reduce((s, i) => s + i.pre + i.lead + i.tail, 0), bodies = items.reduce((s, i) => s + (i.w - i.lead - i.tail), 0);
   let k = (o.width - fixed) / bodies;
   const full = !q.last || q.natural > o.width * 0.62 || o.fill;
   if (!full) k = Math.min(k, Math.max(1, Math.min(1.35, (o.width * 0.62 - fixed) / bodies)));
@@ -243,14 +335,15 @@ function build(song, staves, items, q) {
   // Waagerecht
   let x = left + head;
   for (const it of items) {
+    it.quiet = playersAt(song, it.mi);
     const M = { mi: it.mi, x, pre: it.pre, cols: [] };
-    const x0 = x + it.pre + it.lead, body = (it.w - it.lead) * k, natural = it.body || 1, f = body / natural;
+    const x0 = x + it.pre + it.lead, body = (it.w - it.lead - it.tail) * k, natural = it.body || 1, f = body / natural;
     it.col.forEach((c) => { M.cols.push([c.t, x0 + c.x * f]); c.X = x0 + c.x * f; });
-    M.w = it.pre + it.lead + body;
+    M.w = it.pre + it.lead + body + it.tail;
     M.cap = capacity(it.m);
     M.cx = x + it.pre;
     x += M.w;
-    M.cols.push([M.cap, x]);
+    M.cols.push([M.cap, x - it.tail]);
     S.measures.push(M);
     it.M = M;
   }
@@ -271,12 +364,21 @@ function build(song, staves, items, q) {
         if (v.beam) groups.add(v.beam);
         parts.push(v);
       }
+      for (const v of evs) { v.quiet = it.quiet && !it.quiet.has(st.part.id); }
       for (const g of groups) { const r = drawBeam(g); y0 = Math.min(y0, r.y0); y1 = Math.max(y1, r.y1); parts.push({ beamOf: g.l, cmds: r.c }); }
     }
-    return { st, y0, y1, parts };
+    const row = { st, y0, y1, parts };
+    for (const v of parts) if (!v.beamOf && !v.ghost) { drawArts(v); row.y0 = Math.min(row.y0, v.t0 - 0.2); row.y1 = Math.max(row.y1, v.t1 + 0.2); }
+    rowMarks(row, spans.get(st.id), S);
+    return row;
   });
+  // Über der obersten Zeile: Klammern (1. und 2. Mal) und die Besetzung
+  let top = Math.min(0, rows[0].y0);
+  const volta = items.some((it) => it.m.vt) ? (top -= 2.5) : null, cast = items.some((it) => it.m.ens) ? (top -= 0.8) : null;
+  if (cast !== null) top -= 1.6;
   const gapIn = 3 + (o.gap || 0), gapOut = 4 + (o.gap || 0);
   let y = 0;
+  rows[0].y0 = top;
   rows.forEach((r, i) => {
     const p = rows[i - 1];
     y = i ? p.y + Math.max(4 + (r.st.part === p.st.part ? gapIn : gapOut), p.y1 + 0.9 - r.y0) : -Math.min(0, r.y0) + 1 + (o.top || 0);
@@ -286,11 +388,12 @@ function build(song, staves, items, q) {
   S.top = rows[0].y;
   S.bottom = last.y + 4;
   S.h = last.y + last.y1 + 1 + (o.bottom || 0);
+  S.numY = Math.max(0, Math.min(S.top - 5.2, S.top + top - 2.6));
   // Linien, Schlüssel, Tonart, Taktart
   const line = (...a) => S.still.push(['l', ...a]);
   rows.forEach((r) => {
     const C = CLEFS[r.st.clef];
-    S.staves.push({ sid: r.st.id, pid: r.st.part.id, clef: r.st.clef, y: r.y });
+    S.staves.push({ sid: r.st.id, pid: r.st.part.id, clef: r.st.clef, y: r.y, ly: r.ly });
     for (let i = 0; i < 5; i++) line(left, r.y + i, x, r.y + i, LINE);
     S.still.push(['g', C.glyph, left + 0.7, r.y + C.at, 1]);
     let kx = left + 0.6 + 2.9 + 0.3;
@@ -298,39 +401,73 @@ function build(song, staves, items, q) {
     kx += keyWidth(items[0].m.ks);
     if (q.showTime) drawTime(S.still, items[0].m.ts, kx, r.y);
     for (const it of items) {
-      let px = it.M.x + 0.5;
+      let px = it.M.x + 0.5 + (it.m.rs ? 0.4 : 0);
       if (it.keyFrom !== undefined) { drawKey(S.still, it.m.ks, r.st.clef, px, r.y, it.keyFrom !== it.m.ks && cancelWidth(it.keyFrom, it.m.ks) ? it.keyFrom : 0); px += cancelWidth(it.keyFrom, it.m.ks) + keyWidth(it.m.ks) + 0.3; }
       if (it.time) drawTime(S.still, it.m.ts, px, r.y);
     }
   });
   // Klammern und Taktstriche
   line(left, rows[0].y - LINE / 2, left, last.y + 4 + LINE / 2, 0.14);
-  if (rows.length > 1) { S.still.push(['l', left - 0.55, rows[0].y - 0.3, left - 0.55, last.y + 4.3, 0.42]); }
-  for (const p of song.parts) {
+  const bracket = (a, b) => { S.still.push(['l', left - 0.55, a - 0.3, left - 0.55, b + 0.3, 0.42]); };
+  // Instrumentenfamilien klammern, sonst alle Zeilen gemeinsam
+  const fams = [];
+  parts.forEach((p) => { const f = INSTRUMENTS[p.inst].fam, z = fams[fams.length - 1], l = rows.filter((r) => r.st.part === p); if (z && z.f === f) { z.n++; z.b = l[l.length - 1].y + 4; } else fams.push({ f, n: 1, a: l[0].y, b: l[l.length - 1].y + 4 }); });
+  if (parts.length > 4 && fams.some((f) => f.n > 1)) fams.forEach((f) => { if (f.n > 1) { bracket(f.a, f.b); line(left - 0.76, f.a - 0.3, left + 0.1, f.a - 0.62, 0.22); line(left - 0.76, f.b + 0.3, left + 0.1, f.b + 0.62, 0.22); } });
+  else if (rows.length > 1) bracket(rows[0].y, last.y + 4);
+  if (cast !== null) for (const it of items) if (it.m.ens) {
+    const E = it.m.ens, who = parts.length > 1 && E.k !== 'tutti' ? song.parts.filter((p) => E.p.includes(p.id)).map((p) => p.name).join(', ') : '';
+    S.still.push(['t', ENSEMBLES[E.k][0] + (who ? `: ${who}` : ''), it.M.x + 0.3, rows[0].y + cast, 1.75, 'start', 'bold']);
+  }
+  if (volta !== null) items.forEach((it, i) => {
+    if (!it.m.vt || (i && items[i - 1].m.vt === it.m.vt && !items[i - 1].m.re)) return;
+    let j = i;
+    while (items[j + 1]?.m.vt === it.m.vt && !items[j].m.re) j++;
+    const a = it.M.x + 0.25, b = items[j].M.x + items[j].M.w - 0.25, vy = rows[0].y + volta + 0.3;
+    line(a, vy, b, vy, 0.14);
+    line(a, vy, a, vy + 1.7, 0.14);
+    if (items[j].m.re) line(b, vy, b, vy + 1.7, 0.14);
+    S.still.push(['t', `${it.m.vt}.`, a + 0.4, vy + 1.6, 1.6, 'start', 'bold']);
+  });
+  for (const p of parts) {
     const rr = rows.filter((r) => r.st.part === p), a = rr[0].y, b = rr[rr.length - 1].y + 4;
     if (rr.length > 1) S.still.push(['g', 'brace', left - (rows.length > rr.length ? 1.9 : 1.75), b, (b - a) / 4, 3.2 / ((b - a) / 4)]);
-    if (o.names !== false) S.still.push(['t', q.first && (p.name.length * 0.72 < left - 2.1 || p.name.length < 6) ? p.name : shortName(p, song), left - 2.1, (a + b) / 2 + 0.42, 1.35, 'end', 'serif']);
-    for (const M of S.measures) line(M.x + M.w, a, M.x + M.w, b, 0.16);
-    if (q.end) { const e = x; S.still.push(['p', [e - 0.1, a - 0.05, e + 0.42, a - 0.05, e + 0.42, b + 0.05, e - 0.1, b + 0.05]]); line(e - 0.55, a, e - 0.55, b, 0.16); }
+    if (o.names !== false) S.still.push(['t', q.first && (p.name.length * 0.72 < left - 2.1 || p.name.length < 6) ? p.name : shortName(p), left - 2.1, (a + b) / 2 + 0.42, 1.35, 'end', 'serif']);
+    for (const it of items) {
+      const M = it.M, e = M.x + M.w, dots = (dx) => rr.forEach((r) => { for (const dy of [1.5, 2.5]) S.still.push(['g', 'dot', dx, r.y + dy, 1]); });
+      const thick = (tx) => S.still.push(['p', [tx, a - 0.05, tx + 0.45, a - 0.05, tx + 0.45, b + 0.05, tx, b + 0.05]]);
+      if (it.m.re) { thick(e - 0.45); line(e - 0.8, a, e - 0.8, b, 0.16); dots(e - 1.45); if (it.m.re > 2 && p === parts[0]) S.still.push(['t', `${it.m.re}×`, e, a - 0.7, 1.5, 'end', 'bold']); } else line(e, a, e, b, 0.16);
+      if (it.m.rs) { const z = M.cx - 1.25; thick(z); line(z + 0.8, a, z + 0.8, b, 0.16); dots(z + 1.05); }
+    }
+    if (q.end && !items[items.length - 1].m.re) { const e = x; S.still.push(['p', [e - 0.1, a - 0.05, e + 0.42, a - 0.05, e + 0.42, b + 0.05, e - 0.1, b + 0.05]]); line(e - 0.55, a, e - 0.55, b, 0.16); }
   }
   if (o.barNumbers !== false && !q.first) S.still.push(['t', String(items[0].mi + 1), left, rows[0].y - 1.1, 1.15, 'start', 'sans']);
   // Ereignisse an ihre endgültige Stelle schieben
   for (const r of rows) for (const v of r.parts) {
     const c = v.cmds.map((d) => shift(d, r.y));
-    if (v.beamOf) { S.groups.push({ ids: v.beamOf.map((z) => z.e.id), c, beam: true }); continue; }
-    S.groups.push({ ids: [v.e.id], c, ghost: v.ghost, rest: v.rest });
+    if (v.beamOf) { S.groups.push({ ids: v.beamOf.map((z) => z.e.id), c, beam: true, quiet: v.beamOf[0].quiet }); continue; }
+    S.groups.push({ ids: [v.e.id], c, ghost: v.ghost, rest: v.rest, quiet: v.quiet && !v.ghost });
     S.events.push({
       id: v.ghost ? null : v.e.id, mi: v.mi, sid: r.st.id, ei: v.ei, t: v.t, len: v.len, rest: v.rest, ghost: v.ghost, up: v.up, bar: v.bar,
       x: v.x, w: v.rest ? G[REST[v.e.d][0]].a : v.w, y: v.rest ? r.y + v.cy : r.y + v.heads[0].y,
       heads: v.heads.map((h) => ({ x: v.x + h.dx, y: r.y + h.y, ni: h.ni, s: h.s, a: h.a, t: h.t })),
     });
   }
+  S.marks = [];
+  for (const r of rows) for (const k of r.marks || []) {
+    const c = shift(k.c, r.y);
+    S.groups.push({ ids: [`~${k.id}`], c: [c] });
+    // Trefffläche zum Antippen und Radieren
+    if (c[0] === 'g') S.marks.push({ id: k.id, sid: r.st.id, kind: 'dyn', x0: c[2] - 0.3, x1: c[2] + G[c[1]].a + 0.3, y0: c[3] - 1.7, y1: c[3] + 0.7 });
+    else if (c[0] === 'l') S.marks.push({ id: k.id, sid: r.st.id, kind: 'hp', x0: Math.min(c[1], c[3]), x1: Math.max(c[1], c[3]), y0: Math.min(c[2], c[4]) - 0.4, y1: Math.max(c[2], c[4]) + 0.4 });
+    else if (c[0] === 'c') { const m = (c[2] + c[8]) / 2 + ((c[4] + c[6]) / 2 - (c[2] + c[8]) / 2) * 0.75; S.marks.push({ id: k.id, sid: r.st.id, kind: 'sl', x0: c[1], x1: c[7], y0: Math.min(c[2], c[8], m) - 0.4, y1: Math.max(c[2], c[8], m) + 0.4 }); }
+  }
   return S;
 }
 
-function shortName(p, song) {
+function shortName(p) {
   const d = INSTRUMENTS[p.inst].short;
-  if (p.name === INSTRUMENTS[p.inst].name) return d;
+  const m = p.name.match(/^(.*?)( \d+)?$/);
+  if (m[1] === INSTRUMENTS[p.inst].name || (p.inst === 'basso' && m[1] === 'Bass')) return d + (m[2] || '');
   return p.name.length > 6 ? p.name.slice(0, 5) + '.' : p.name;
 }
 function shift(d, y) {
@@ -338,6 +475,8 @@ function shift(d, y) {
     case 'g': return [d[0], d[1], d[2], d[3] + y, d[4], d[5]];
     case 'l': return ['l', d[1], d[2] + y, d[3], d[4] + y, d[5]];
     case 'p': return ['p', d[1].map((v, i) => (i % 2 ? v + y : v))];
+    case 'c': return ['c', d[1], d[2] + y, d[3], d[4] + y, d[5], d[6] + y, d[7], d[8] + y, d[9]];
+    case 't': return ['t', d[1], d[2], d[3] + y, d[4], d[5], d[6]];
     default: return d;
   }
 }

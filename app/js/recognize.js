@@ -1,6 +1,6 @@
 // Aus gezeichneten Strichen echte Noten machen.
 // Koordinaten: 1 = ein Zwischenraum. y = 0 ist die oberste Notenlinie, y = 4 die unterste.
-import { classify, raster, bbox } from './ink.js';
+import { classify, classifySign, raster, bbox } from './ink.js';
 
 const len = (s) => { let l = 0; for (let i = 1; i < s.length; i++) l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); return l; };
 const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
@@ -176,7 +176,7 @@ export function probs(strokes) {
   const p = classify(strokes), b = bbox(strokes);
   for (const k in p) if (!sizeOk(k, b)) p[k] *= 0.02;
   p.thirtysecond *= 0.12; // Zweiunddreißigstel sind selten, im Zweifel Sechzehntel
-  p.rest32 *= 0.12;
+  p.rest32 *= 0.5;
   if (own.length) {
     const v = soft(strokes), near = {};
     for (const o of own) { let s = 0; for (let i = 0; i < 400; i++) s += o.v[i] * v[i]; if (s > 0.8) near[o.c] = Math.max(near[o.c] || 0, s); }
@@ -288,6 +288,96 @@ function toSymbol(strokes, ranked) {
   return { ...base, type: 'unknown', x: b.cx, y: b.cy };
 }
 
+// ---------- Zeichen neben den Noten: Lautstärke, Gabeln, Bögen, Akzent, Fermate, Wiederholung ----------
+const small = (s) => { const b = bbox([s]); return Math.max(b.w, b.h) <= 0.7 && len(s) < 2.4; };
+const straight = (s) => { const L = len(s); return L > 0 && dist(s[0], s[s.length - 1]) / L; };
+
+// Bogen: ein Zug von links nach rechts, der nur nach einer Seite ausweicht
+function arcOf(s, loose = false) {
+  let a = s[0], b = s[s.length - 1];
+  const W = Math.abs(b[0] - a[0]), dir = Math.sign(b[0] - a[0]);
+  if (W < (loose ? 0.8 : 1.5) || Math.abs(b[1] - a[1]) > W * 0.5) return null;
+  let back = 0;
+  for (let i = 1; i < s.length; i++) if ((s[i][0] - s[i - 1][0]) * dir < -0.01) back += Math.abs(s[i][0] - s[i - 1][0]);
+  if (back > W * (loose ? 0.35 : 0.08)) return null;
+  if (dir < 0) [a, b] = [b, a];
+  let up = 0, down = 0;
+  for (const p of s) { const y = a[1] + ((p[0] - a[0]) / (b[0] - a[0])) * (b[1] - a[1]) - p[1]; up = Math.max(up, y); down = Math.max(down, -y); }
+  const h = Math.max(up, down);
+  if (h < Math.max(0.16, W * (loose ? 0.2 : 0.045)) || h > W * (loose ? 1.4 : 0.8) || Math.min(up, down) > h * 0.3) return null;
+  return { x0: a[0], x1: b[0], y0: a[1], y1: b[1], up: up > down, h, w: W };
+}
+// Gabel oder Akzent: zwei gerade Schenkel, die sich auf einer Seite treffen
+function wedgeOf(strokes) {
+  const legs = (tip, p, q) => {
+    const w1 = p[0] - tip[0], w2 = q[0] - tip[0], W = Math.min(Math.abs(w1), Math.abs(w2)), h = Math.abs(p[1] - q[1]);
+    if (w1 * w2 <= 0 || W < 0.6 || h < 0.3 || h > W * 1.25 || Math.max(Math.abs(w1), Math.abs(w2)) > W * 1.7) return null;
+    if ((p[1] - tip[1]) * (q[1] - tip[1]) > 0 && Math.min(Math.abs(p[1] - tip[1]), Math.abs(q[1] - tip[1])) > h * 0.4) return null;
+    const far = (p[0] + q[0]) / 2;
+    return { type: 'wedge', k: w1 > 0 ? '<' : '>', x0: Math.min(tip[0], far), x1: Math.max(tip[0], far), y: tip[1], w: Math.abs(far - tip[0]), h };
+  };
+  if (strokes.length === 1) {
+    const s = strokes[0], a = s[0], b = s[s.length - 1], mx = (a[0] + b[0]) / 2;
+    if (s.length < 7) return null;
+    let k = 0;
+    s.forEach((p, i) => { if (Math.abs(p[0] - mx) > Math.abs(s[k][0] - mx)) k = i; });
+    if (k < 3 || k > s.length - 4 || straight(s.slice(0, k + 1)) < 0.93 || straight(s.slice(k)) < 0.93) return null;
+    return legs(s[k], a, b);
+  }
+  if (strokes.length !== 2 || strokes.some((s) => s.length < 4 || straight(s) < 0.94)) return null;
+  const [A, B] = strokes, ends = [[A[0], A[A.length - 1], B[0], B[B.length - 1]], [A[0], A[A.length - 1], B[B.length - 1], B[0]], [A[A.length - 1], A[0], B[0], B[B.length - 1]], [A[A.length - 1], A[0], B[B.length - 1], B[0]]]; // [Spitze, Ende, Spitze, Ende]
+  const e = ends.reduce((x, y) => (dist(y[0], y[2]) < dist(x[0], x[2]) ? y : x)), g = dist(e[0], e[2]), open = Math.abs(e[1][1] - e[3][1]);
+  if (g > Math.max(0.55, open * 0.55)) return null;
+  return legs([(e[0][0] + e[2][0]) / 2, (e[0][1] + e[2][1]) / 2], e[1], e[3]);
+}
+function fermataOf(strokes) {
+  if (strokes.length !== 2) return null;
+  const d = strokes.find(small), s = strokes.find((x) => x !== d), a = d && s && arcOf(s, true);
+  if (!a || !a.up || a.w > 5) return null;
+  const c = bbox([d]), b = bbox([s]);
+  if (Math.abs(c.cx - b.cx) > b.w * 0.3 || c.cy < b.y0 + b.h * 0.2 || c.cy > b.y1 + 0.8) return null;
+  return { type: 'fermata', x: b.cx, y: b.cy };
+}
+function repeatOf(strokes) {
+  const d = strokes.filter(small), l = strokes.filter((s) => !small(s));
+  if (d.length !== 2 || !l.length || l.length > 4) return null;
+  const [p, q] = d.map((s) => bbox([s])), b = bbox(l);
+  if (Math.abs(p.cx - q.cx) > 0.7 || Math.abs(p.cy - q.cy) < 0.35 || Math.abs(p.cy - q.cy) > 2.4 || b.h < 2.7 || b.w > 2.4 || l.some((s) => { const x = bbox([s]); return x.h < 2.4 || x.w > 0.8 || d.some((q) => gap(q, s) < 0.22); })) return null;
+  const x = (p.cx + q.cx) / 2;
+  if (x > b.x0 && x < b.x1) return null;
+  return { type: 'repeat', end: x < b.cx, x: b.cx, y: b.cy };
+}
+export function signProbs(strokes) {
+  const p = classifySign(strokes), mine = own.filter((o) => o.c.startsWith('d:'));
+  if (mine.length) { const v = soft(strokes); for (const o of mine) { let s = 0; for (let i = 0; i < 400; i++) s += o.v[i] * v[i]; if (s > 0.8) { const k = o.c.slice(2); p[k] = Math.max(p[k], 0.02) * (1 + 2000 * (s - 0.8) ** 2); } } }
+  let sum = 0;
+  for (const k in p) sum += p[k];
+  return Object.entries(p).map(([c, v]) => ({ c, p: v / sum })).sort((a, b) => b.p - a.p);
+}
+// Eine Gruppe von Strichen als Zeichen lesen, sonst null
+function signOf(strokes) {
+  const b = bbox(strokes), out = b.cy < -0.5 || b.cy > 4.5, base = { strokes, x: b.cx, y: b.cy };
+  const geo = repeatOf(strokes) || fermataOf(strokes);
+  if (geo) return { ...base, ...geo };
+  const w = wedgeOf(strokes);
+  if (w && (out || w.w > 3 || probs(strokes)[0].p < 0.7)) return { ...base, ...w };
+  const a = strokes.length === 1 && arcOf(strokes[0]);
+  if (a && (a.w > 2.2 || out || probs(strokes)[0].p < 0.7)) return { ...base, ...a, type: 'arc' };
+  if (b.h < 0.7 || b.h > 7 || b.w < 0.4 || b.w > 10 || strokes.length > (out ? 16 : 8)) return null;
+  const r = signProbs(strokes), t = r[0].c === 'other' ? r[1] : r[0], other = r.find((x) => x.c === 'other').p;
+  if (out ? other > 0.4 : other > 0.02 || probs(strokes)[0].p > 0.5) return null;
+  return { ...base, type: 'dyn', dyn: t.c, p: t.p, alts: r };
+}
+function clusters(strokes, reach) {
+  const out = [];
+  for (const s of strokes) {
+    const hit = out.filter((a) => a.some((o) => gap(o, s) < reach)), m = [...hit.flat(), s];
+    for (const h of hit) out.splice(out.indexOf(h), 1);
+    out.push(m);
+  }
+  return out;
+}
+
 const SPLIT_COST = 2.2;
 // Beste Aufteilung der Striche (von links nach rechts) in einzelne Zeichen
 function partition(atoms) {
@@ -314,6 +404,28 @@ export function recognize(input, hasNotes = () => false) {
   if (!strokes.length) return [];
   if (strokes.length <= 2 && strokes.every(isScribble)) { const b = bbox(strokes); if (hasNotes(b)) return [{ type: 'erase', box: b, x: b.cx }]; }
 
+  // Alles zusammen ein Zeichen? Oder mehrere Gruppen, von denen einige Zeichen sind?
+  const signs = [], whole = signOf(strokes);
+  if (whole) return [whole];
+  const groups = clusters(strokes, 0.9);
+  if (groups.length > 1) {
+    const rest = [];
+    for (const g of groups) { const z = g.length === 1 && small(g[0]) ? null : signOf(g); if (z) signs.push(z); else rest.push(...g); }
+    if (!rest.length) return signs.sort((a, b) => a.x - b.x);
+    if (signs.length) strokes = strokes.filter((s) => rest.includes(s));
+  }
+
+  // Kleine Tupfer über oder unter einem Kopf = Staccato
+  const stacc = [];
+  if (strokes.length > 1) strokes = strokes.filter((s) => {
+    const b = bbox([s]), o = strokes.filter((x) => x !== s && !small(x));
+    if (Math.max(b.w, b.h) > 0.5 || !small(s) || !o.length) return true;
+    const B = bbox(o), near = Math.min(...o.map((x) => gap(x, s)));
+    if (near < 0.35 || near > 2 || (b.cy < B.y1 && b.cy > B.y0) || b.cx < B.x0 - 0.4 || b.cx > B.x1 + 0.4) return true;
+    stacc.push(b);
+    return false;
+  });
+
   // Kleine Tupfer rechts neben anderem = Punktierung
   const dots = [];
   if (strokes.length > 1) strokes = strokes.filter((s) => {
@@ -326,7 +438,7 @@ export function recognize(input, hasNotes = () => false) {
   });
   if (strokes.length === 1) {
     const b = bbox(strokes);
-    if (Math.max(b.w, b.h) < 0.62 && len(strokes[0]) < 1.6) return [{ type: 'dot', x: b.cx, y: b.cy, strokes }];
+    if (Math.max(b.w, b.h) < 0.62 && len(strokes[0]) < 1.6) return [{ type: 'dot', x: b.cx, y: b.cy, strokes }, ...signs];
   }
 
   let res = beamed(strokes) || chord(strokes);
@@ -350,5 +462,7 @@ export function recognize(input, hasNotes = () => false) {
     const c = res.filter((r) => (r.type === 'note' || r.type === 'rest') && r.x < d.x && d.x - r.x < 4).sort((a, b) => b.x - a.x)[0];
     if (c) c.dot = 1; else res.push(d);
   }
-  return res.sort((a, b) => a.x - b.x);
+  for (const b of stacc) { const c = res.filter((r) => r.type === 'note').sort((p, q) => Math.abs(p.x - b.cx) - Math.abs(q.x - b.cx))[0]; if (c) c.stacc = true; }
+  // Zeichen zuletzt, dann stehen die Noten schon da
+  return [...res.sort((a, b) => a.x - b.x), ...signs];
 }

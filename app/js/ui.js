@@ -18,7 +18,13 @@ const I = {
   mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>', solo: '<path d="M4 13a8 8 0 0 1 16 0"/><rect class="f" x="3" y="13" width="4.5" height="7" rx="1.5"/><rect class="f" x="16.5" y="13" width="4.5" height="7" rx="1.5"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>', wave: '<path d="M3 12h2l2-6 3 13 3-16 3 14 2-5h3"/>', import: '<path d="M12 3v12M8 11l4 4 4-4"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   tie: '<ellipse class="f" cx="4.5" cy="8" rx="3" ry="2.2"/><ellipse class="f" cx="19.5" cy="8" rx="3" ry="2.2"/><path d="M4.5 13.5c4 5 11 5 15 0"/>', install: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7M9 11.5l3 3 3-3"/>',
-  chord: '<ellipse class="f" cx="8" cy="19" rx="3.6" ry="2.5"/><ellipse class="f" cx="8" cy="13.5" rx="3.6" ry="2.5"/><ellipse class="f" cx="8" cy="8" rx="3.6" ry="2.5"/><path d="M11.5 19V2"/>', section: '<path d="M4 6h16v5H4zM4 15h10v5H4z"/><path d="M19 15v5M16.5 17.5h5"/>',
+  chord: '<ellipse class="f" cx="8" cy="19" rx="3.6" ry="2.5"/><ellipse class="f" cx="8" cy="13.5" rx="3.6" ry="2.5"/><ellipse class="f" cx="8" cy="8" rx="3.6" ry="2.5"/><path d="M11.5 19V2"/>', baton: '<path d="M4 20 20 4"/><path d="M4 20c-.8-1.8.2-3.8 2-4.4M4 20c1.8.8 3.8-.2 4.4-2"/><path d="M13 19c3 0 6-2 7-5"/>',
+  cast: '<circle cx="6" cy="8" r="2.4"/><circle cx="18" cy="8" r="2.4"/><circle cx="12" cy="6" r="2.4"/><path d="M2.5 18c0-3 1.5-5 3.5-5s3.5 2 3.5 5M14.5 18c0-3 1.5-5 3.5-5s3.5 2 3.5 5M8.7 13c.5-1.5 1.7-2.5 3.3-2.500s2.8 1 3.3 2.5"/>',
+  tune: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
+  eye: '<path d="M2.5 12C5 7.5 8.3 5.5 12 5.500s7 2 9.5 6.500c-2.5 4.5-5.8 6.5-9.5 6.500S5 16.5 2.5 12z"/><circle class="f" cx="12" cy="12" r="2.6"/>', eyeoff: '<path d="M2.5 12C5 7.5 8.3 5.5 12 5.500s7 2 9.5 6.500c-2.5 4.5-5.8 6.5-9.5 6.500S5 16.5 2.5 12z"/><path d="M4 20 20 4"/>',
+  slur: '<ellipse class="f" cx="4.5" cy="17" rx="3" ry="2.2"/><ellipse class="f" cx="19.5" cy="13" rx="3" ry="2.2"/><path d="M4.5 11.500C8 5 15 3.5 19.5 7.5"/>',
+  lyric: '<ellipse class="f" cx="8" cy="10" rx="3" ry="2.2"/><path d="M10.7 9.500V2.500M3 16h6M12 16h4M19 16h2M3 21h3M9 21h9"/>',
+  section: '<path d="M4 6h16v5H4zM4 15h10v5H4z"/><path d="M19 15v5M16.5 17.5h5"/>',
 };
 export const ui = (n) => `<svg class="ui" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 
@@ -32,8 +38,24 @@ const INST = {
   organ: '<path d="M4 21V8l2-2 2 2v13M8 21V5l2-2 2 2v16M12 21V5l2-2 2 2v16M16 21V8l2-2 2 2v13M3 21h18"/>',
   trumpet: '<path d="M2 11h12c3 0 5-1.5 7-4v10c-2-2.5-4-4-7-4H9"/><path d="M8 7v9M11 7v9M14 7v6"/><rect x="6" y="11" width="10" height="5" rx="2.5"/>',
   drums: '<ellipse cx="12" cy="10" rx="7" ry="2.5"/><path d="M5 10v7c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5v-7M3 3l7 6M21 3l-7 6M7 12v6.5M17 12v6.5"/>',
+  piccolo: '<path d="M6 17.5 16.5 7l2.5 2.500L8.5 20z"/><path d="M11 15h.01M13 13h.01M15 11h.01"/>',
+  oboe: '<path d="M8 21l-1.5-1.5 9-14 2 1.500z"/><path d="M16.5 6 19 2.500M5 18.500l4.5 3M11 14h.01M12.7 11.500h.01M14.3 9h.01"/>',
+  clarinet: '<path d="M7.5 18 16 6l2 1.500L9.5 19.500z"/><path d="M4 18.5 9.5 22.5 9.5 19.5 7.5 18zM16 6l1.5-3.5 2 1.500L18 7.500M11 15h.01M12.8 12.500h.01M14.5 10h.01"/>',
+  sax: '<path d="M6 3h3c1.5 0 2.2.8 2.2 2v9.500c0 1.7 1 2.5 2.3 2.500s2.3-1 2.3-2.500V11l5-1.500v5.500c0 4-3 6.5-7 6.500s-6.5-2.5-6.5-6.500V6"/><path d="M9.5 9h.01M9.5 12h.01M9.5 15h.01"/>',
+  bassoon: '<path d="M10 22V4.500A2 2 0 0 1 12 2.500a2 2 0 0 1 2 2V22zM10 12H7.500V8.500L4 6.500M12 8h.01M12 12h.01M12 16h.01"/>',
+  horn: '<circle cx="11" cy="11" r="5.5"/><circle cx="11" cy="11" r="2.5"/><path d="M5.5 11V4L3 3.500M14.5 15.500l1 1.500M12 21.500c.5-3 4-6.5 9.5-6.5-.5 3.5-4 7-9.5 6.500z"/>',
+  trombone: '<path d="M2 9h15c2 0 3.5-1.5 5-4v11c-1.5-2.5-3-4-5-4H7.500M2 6.500v5M2 9v7.500h8.500a1.5 1.5 0 0 0 1.5-1.500v-6"/>',
+  tuba: '<path d="M5 2.500h9c-.5 3-1.5 4.5-1.5 7V18a3 3 0 0 1-3 3c-3 0-4.5-2-4.5-5v-3c0-3.5 1.2-5 0-10.500z"/><path d="M12.5 11H17a2.5 2.5 0 0 1 2.5 2.500v1A2.5 2.5 0 0 1 17 17h-4.500M19 12l2.5-2"/>',
+  timpani: '<ellipse cx="12" cy="8.5" rx="8.5" ry="2.8"/><path d="M3.5 8.500C3.5 15 7 18.5 12 18.500s8.5-3.5 8.5-10M8 18l-2 4M16 18l2 4M12 18.500V22"/>',
+  glockenspiel: '<path d="M4 5.500v13M8 6.500v11M12 7.500v9M16 8.500v7M20 9.500v5M2 9l20 2.200M2 15l20-2.2"/>',
+  xylophone: '<path d="M3 5h3.500v14H3zM8.5 6.500H12v11H8.500zM14 8h3.500v8H14zM19.5 9.500H22v5h-2.500z"/>',
+  harp: '<path d="M6 3c0 3 2.5 4 5.5 3.500S18 5 19.5 7.500L9 21H6z"/><path d="M9 6.500V21M12 6.500V17M15 5.800v7.500M4.5 21h6"/>',
+  soprano: '<circle cx="12" cy="7.5" r="4"/><path d="M4.5 21c0-4.5 3-7 7.5-7s7.5 2.5 7.5 7M10.7 9.200h2.6"/>',
+  viola: '<path d="M10.5 8c-2-.5-3.9.8-4.2 2.7-.2 1.1-1.1 1.4-2 1.900C2 14 2 17.3 4.2 19.500s5.5 2.2 6.9-.4c.5-.9.8-1.8 1.9-2 2-.3 3.2-2.2 2.7-4.2"/><path d="M11.5 12.3 20 4M18.5 3l2.5 2.500M13.5 21.5 21 13"/>',
+  contrabass: '<path d="M10.5 6.500C8.5 7 7.5 8.5 7.7 10.200c.2 1.2-.4 1.9-1.2 2.800C4 15.8 6 20 12 20s8-4.2 5.5-7c-.8-.9-1.4-1.6-1.2-2.8.2-1.7-.8-3.2-2.8-3.7"/><path d="M12 15V1.500M10 3h4M10 4.700h4M12 20v2.500M9.5 13.500V16M14.5 13.500V16"/>',
   synth: '<rect x="2.5" y="6" width="19" height="13" rx="1.5"/><path d="M2.5 12h19M7 12v7M12 12v7M17 12v7"/><circle class="f" cx="6" cy="9" r="1"/><circle class="f" cx="9.5" cy="9" r="1"/><path d="M13 9h6"/>',
 };
+INST.alto = INST.tenor = INST.basso = INST.soprano;
 export const instIcon = (n) => `<svg class="inst" viewBox="0 0 24 24" aria-hidden="true">${INST[n]}</svg>`;
 
 // Notenwerte als Symbol, aus denselben Zeichen wie die Partitur
@@ -42,6 +64,19 @@ const R = { 1: ['restWhole', -0.2], 2: ['restHalf', 0.2], 4: ['restQuarter', 0],
 export const noteIcon = (d) => icon([['g', M[d], d === 1 ? 0.15 : d >= 8 ? 0.1 : 0.5, d === 1 ? -1 : 0, 1]], [-0.3, -3.1, 2.5, 0.9]);
 export const restIcon = (d) => icon([...(d <= 2 ? [['l', -0.1, d === 1 ? -0.2 : 0.2, 2.1, d === 1 ? -0.2 : 0.2, 0.1]] : []), ['g', R[d][0], d <= 2 ? 0.45 : 0.45, R[d][1], 1]], [-0.3, -2, 2.5, 2]);
 export const accIcon = (a) => icon([['g', { 1: 'sharp', '-1': 'flat', 0: 'natural' }[a], a ? 0.5 : 0.65, a < 0 ? 0.5 : 0, 1]], [-0.3, -1.9, 2.2, 1.9]);
+// Lautstärke, Gabeln und Vortragszeichen als Symbol
+const DYNS = { pp: ['dynPP', 2.9], p: ['dynP', 1.3], mp: ['dynMP', 3.3], mf: ['dynMF', 3.2], f: ['dynF', 1.2], ff: ['dynFF', 2.2] };
+export const signIcon = (k) => {
+  if (DYNS[k]) return icon([['g', DYNS[k][0], 2 - DYNS[k][1] / 2, 0.7, 1]], [-0.2, -1.6, 4.2, 1.9]);
+  if (k === '<' || k === '>') return icon([['l', 0.2, k === '<' ? 0 : -0.8, 3.8, k === '<' ? -0.8 : 0, 0.2], ['l', 0.2, k === '<' ? 0 : 0.8, 3.8, k === '<' ? 0.8 : 0, 0.2]], [-0.2, -1.7, 4.2, 1.7]);
+  if (k === 'st') return icon([['g', 'noteheadBlack', 1.4, 0, 1], ['g', 'staccUp', 1.8, 1.5, 1.3], ['l', 2.52, -0.1, 2.52, -2.4, 0.13]], [0, -2.5, 4, 1.9]);
+  if (k === 'ac') return icon([['g', 'noteheadBlack', 1.4, 0, 1], ['g', 'accentDown', 1.3, 0.9, 1], ['l', 2.52, -0.1, 2.52, -2.4, 0.13]], [0, -2.5, 4, 1.9]);
+  if (k === 'fe') return icon([['g', 'fermataUp', 0.8, 0.7, 1]], [0, -1.7, 4, 1.7]);
+  const bar = (a, b, d) => [['l', a, -2, a, 2, 0.5], ['l', b, -2, b, 2, 0.16], ['g', 'dot', d, -0.5, 1], ['g', 'dot', d, 0.5, 1]];
+  if (k === 'rs') return icon(bar(0.9, 1.6, 2.1), [0, -2.2, 4, 2.2]);
+  if (k === 're') return icon(bar(3, 2.3, 1.4), [0, -2.2, 4, 2.2]);
+  return icon([['l', 0.2, -1.6, 3.8, -1.6, 0.18], ['l', 0.2, -1.6, 0.2, 0.6, 0.18], ['t', k === 'v1' ? '1.' : '2.', 0.8, 0.9, 2.3, 'start', 'bold']], [-0.1, -2.2, 4, 2.2]);
+};
 export const dotIcon = () => icon([['g', 'noteheadBlack', 0.1, 0, 1], ['g', 'dot', 1.65, 0, 1.2]], [-0.2, -1.3, 2.5, 1.3]);
 
 export { esc };

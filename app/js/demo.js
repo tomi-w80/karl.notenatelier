@@ -1,5 +1,5 @@
-// Das Beispiellied beim ersten Start: „Morgenlicht“, eigene kleine Komposition.
-import { newEvent, newSong, voice } from './model.js';
+// Beispiellieder, eigene kleine Kompositionen: „Morgenlicht“ (beim ersten Start) und „Der erste Schnee“ für Chor und Orchester.
+import { layText, newEvent, newSong, setEnsemble, setSpan, sung, voice } from './model.js';
 
 const STEP = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 // "G4.8" = Achtel g', "[G3+B3].2" = Akkord, "r.4" = Pause, "*" am Ende = punktiert, "~" = Haltebogen
@@ -45,5 +45,54 @@ export function demoSong() {
     for (const key of ['f', 'r', 'l', 'c']) if (b[key]) parse(m, id[key], b[key]);
     if (sec.drums) parse(m, d.staves[0].id, b.end ? '[F4+A5].1' : '[F4+G5].8 G5.8 [C5+G5].8 G5.8 [F4+G5].8 [F4+G5].8 [C5+G5].8 G5.8');
   }
+  return s;
+}
+
+// Chor und Orchester: zeigt Lautstärken, Bögen, Wiederholung, Liedtext, Duett, Quartett und Tutti
+const SNOW = {
+  soprano: ['', '', 'A4.4 C5.4 Bb4.4 A4.4', 'G4.4 Bb4.4 A4.2', 'A4.4 C5.4 D5.4 C5.4', 'Bb4.4 G4.4 F4.2', 'Bb4.4 C5.4 A4.2', 'C5.4 C5.4 F5.4 E5.4', 'D5.4 Bb4.4 C5.2', 'C5.4 D5.4 C5.4 Bb4.4', 'A4.4 G4.4 F4.2~', 'F4.1'],
+  alto: ['', '', 'F4.4 F4.4 D4.4 F4.4', 'E4.4 G4.4 F4.2', 'F4.4 F4.4 F4.4 F4.4', 'D4.4 E4.4 C4.2', 'D4.4 E4.4 F4.2', 'F4.4 F4.4 F4.4 G4.4', 'F4.4 G4.4 F4.2', 'F4.4 F4.4 F4.4 D4.4', 'F4.4 E4.4 C4.2~', 'C4.1'],
+  tenor: ['', '', 'C5.4 A4.4 Bb4.4 C5.4', 'C5.4 C5.4 C5.2', 'C5.4 C5.4 Bb4.4 A4.4', 'Bb4.4 Bb4.4 A4.2', 'Bb4.4 Bb4.4 C5.2', 'A4.4 C5.4 D5.4 C5.4', 'Bb4.4 C5.4 A4.2', 'A4.4 Bb4.4 C5.4 Bb4.4', 'C5.4 Bb4.4 A4.2~', 'A4.1'],
+  basso: ['', '', 'F3.4 F3.4 G3.4 A3.4', 'C3.4 E3.4 F3.2', 'F3.4 A2.4 Bb2.4 F3.4', 'G3.4 C3.4 F3.2', 'G3.4 C3.4 F3.2', 'F3.4 A3.4 Bb2.4 C3.4', 'Bb2.4 E3.4 F3.2', 'F3.4 Bb2.4 A2.4 G2.4', 'C3.4 C3.4 F2.2~', 'F2.1'],
+  flute: ['C6.2 D6.2', 'Bb5.4 G5.4 A5.2', '', '', '', '', '', 'A5.4 C6.4 D6.4 C6.4', 'Bb5.4 G5.4 A5.2', 'F5.8 A5.8 Bb5.4 C6.4 D6.4', 'C6.4 Bb5.4 A5.2~', 'A5.1'],
+  horn: ['', '', '', '', '', '', '', 'C4.2 D4.4 C4.4', 'D4.4 C4.4 A3.2', 'A3.4 Bb3.4 C4.4 D4.4', 'C4.2 A3.2~', 'A3.1'],
+  timpani: ['', '', '', '', '', '', '', 'F2.4 r.4 r.4 C3.4', 'r.4 C3.4 F2.2', 'F2.4 r.4 r.2', 'C3.8 C3.8 C3.8 C3.8 F2.2~', 'F2.1'],
+  harp: ['A4.8 C5.8 F5.8 C5.8 Bb4.8 D5.8 F5.8 D5.8', 'Bb4.8 C5.8 E5.8 C5.8 A4.8 C5.8 F5.8 C5.8', '', '', '', '', '', '[A4+C5+F5].4 [A4+C5+F5].4 [Bb4+D5+F5].4 [G4+C5+E5].4', '[Bb4+D5+F5].4 [Bb4+C5+E5].4 F4.8 A4.8 C5.8 F5.8', '[A4+C5+F5].4 [Bb4+D5+F5].4 [A4+C5+F5].4 [G4+Bb4+D5].4', '[A4+C5+F5].4 [Bb4+C5+E5].4 F4.8 A4.8 C5.8 F5.8', '[F4+A4+C5+F5].1'],
+  harpL: ['F3.2 Bb2.2', 'C3.2 F3.2', '', '', '', '', '', '[F2+C3].4 A2.4 Bb2.4 C3.4', 'Bb2.4 E3.4 F3.2', 'F3.4 Bb2.4 A2.4 G2.4', 'C3.4 C3.4 F2.2', '[F2+C3].1'],
+  violin: ['', '', '', '', '', '', '', 'C5.8 F5.8 C5.8 F5.8 D5.8 F5.8 E5.8 G5.8', 'F5.8 D5.8 E5.8 C5.8 F5.2', 'C5.8 F5.8 D5.8 F5.8 C5.8 F5.8 Bb4.8 D5.8', 'F5.4 E5.4 F5.2~', 'F5.1'],
+  viola: ['', '', '', '', '', '', '', 'A4.4 A4.4 Bb4.4 G4.4', 'F4.4 G4.4 F4.2', 'F4.4 F4.4 F4.4 D4.4', 'F4.4 E4.4 C4.2~', 'C4.1'],
+  cello: ['', '', '', '', '', '', '', 'F3.4 A2.4 Bb2.4 C3.4', 'Bb2.4 E3.4 F3.2', 'F3.4 Bb2.4 A2.4 G2.4', 'C3.4 C3.4 F2.2~', 'F2.1'],
+  contrabass: ['', '', '', '', '', '', '', 'F3.4 A2.4 Bb2.4 C3.4', 'Bb2.4 E3.4 F3.2', 'F3.4 Bb2.4 A2.4 G2.4', 'C3.4 C3.4 F2.2~', 'F2.1'],
+};
+export function choirSong() {
+  const insts = ['flute', 'horn', 'timpani', 'harp', 'soprano', 'alto', 'tenor', 'basso', 'violin', 'viola', 'cello', 'contrabass'];
+  const s = newSong('Der erste Schnee', { insts, bars: 12, ks: -1, tempo: 88 }), sid = {}, pid = {};
+  s.composer = 'Beispiel für Chor und Orchester';
+  insts.forEach((k, i) => { sid[k] = s.parts[i].staves[0].id; pid[k] = s.parts[i].id; });
+  sid.harpL = s.parts[3].staves[1].id;
+  for (const k in SNOW) SNOW[k].forEach((t, i) => parse(s.measures[i], sid[k], t));
+  const M = s.measures, first = (k, i) => M[i].ev[sid[k]].find((e) => e.n.length) || M[i].ev[sid[k]][0], last = (k, i) => M[i].ev[sid[k]].at(-1);
+  M[0].sec = { name: 'Intro' }; M[2].sec = { name: 'Strophe' }; M[7].sec = { name: 'Refrain' };
+  M[2].rs = true; M[5].vt = 1; M[5].re = 2; M[6].vt = 2;
+  const choir = ['soprano', 'alto', 'tenor', 'basso'], band = insts.filter((k) => !choir.includes(k));
+  first('flute', 0).dyn = 'mp'; first('harp', 0).dyn = 'p';
+  setSpan(s, first('flute', 0).id, last('flute', 1).id, 'sl');
+  for (const k of choir) { first(k, 2).dyn = 'mp'; first(k, 7).dyn = 'f'; setSpan(s, first(k, 6).id, last(k, 6).id, '<'); }
+  for (const k of band) first(k, 7).dyn = k === 'timpani' ? 'mf' : 'f';
+  for (const k of ['violin', 'viola', 'cello', 'contrabass', 'flute', 'horn']) setSpan(s, first(k, 9).id, last(k, 9).id, '<');
+  for (const k of [...choir, ...band]) first(k, 10).dyn = 'ff';
+  for (const k of [...choir, ...band, 'harpL']) last(k, 11).art = ['fe'];
+  for (const k of ['timpani', 'harp', 'cello']) first(k, 7).art = ['ac'];
+  for (const e of M[10].ev[sid.timpani].slice(0, 4)) e.art = ['st'];
+  for (const k of choir) {
+    const from = (i) => sung(s, sid[k]).find((e) => e.id === M[i].ev[sid[k]][0].id).id;
+    layText(s, sid[k], 'Lei-se fällt der ers-te Schnee, deckt die Dä-cher und den See.', 0, from(2));
+    layText(s, sid[k], 'War-mes Licht in je-dem Haus leuch-tet in die', 1, from(2));
+    layText(s, sid[k], 'Nacht hi-naus.', 1, from(6));
+    layText(s, sid[k], 'Singt mit uns in die-ser Nacht, bis der neu-e Tag er-wacht!', 0, from(7));
+  }
+  setEnsemble(s, 0, 1, 'duett', [pid.flute, pid.harp]);
+  setEnsemble(s, 2, 6, 'quartett', choir.map((k) => pid[k]));
+  setEnsemble(s, 7, 11, 'tutti', []);
   return s;
 }
