@@ -1,0 +1,4 @@
+dist/
+node_modules/
+.env
+tools/training/daten/

@@ -1,0 +1,21 @@
+# Karls Notenatelier auf dem eigenen Server
+#
+#   docker compose up -d
+#
+# Anleitung: deploy/README.md
+
+services:
+  notenatelier:
+    image: ghcr.io/tomi-w80/karl.notenatelier:latest
+    container_name: notenatelier
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      # Erreichbar unter 192.168.0.13:8092, dorthin leitet der nginx-Proxy weiter.
+      # Abweichend in einer .env daneben, z. B. APP_BIND=127.0.0.1 oder APP_PORT=8093
+      - "${APP_BIND:-192.168.0.13}:${APP_PORT:-8092}:8080"
+    labels:
+      # Der Watchtower, der auf dem Server schon läuft, holt neue Versionen automatisch
+      - com.centurylinklabs.watchtower.enable=true
