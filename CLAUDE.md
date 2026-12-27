@@ -13,7 +13,17 @@ Aufbau, Befehle und Quellen stehen in `README.md`, der Server in `deploy/README.
 - Gespeicherte Lieder und Projektdateien von früher müssen sich weiter öffnen lassen (`validate` in `app/js/model.js`).
 - `app/js/net.js` ist erzeugt. Nicht von Hand ändern, siehe „neu trainieren“ in der README.
 
+## Pull Requests mergen
+
+Claude darf Pull Requests in diesem Repo selbst nach `main` mergen (ausdrücklich erlaubt am 27.12.2026),
+damit sich dafür niemand bei GitHub einloggen muss:
+
+- Merge nur, wenn alle Prüfungen auf dem aktuellen Stand des PR grün sind (`test` und `image`)
+  und es keinen Merge-Konflikt gibt.
+- Ist eine Prüfung rot: nicht mergen, Fehler beheben oder Bescheid sagen.
+- Merge-Methode: normaler Merge-Commit. Nicht direkt auf `main` pushen.
+
 ## Prüfen
 
 - Immer `npm test`. Bei Änderungen an Oberfläche, Handschrift, Klang oder Speicher auch `npm run test:browser`.
-- Ein Push auf `main` veröffentlicht das Docker-Image, und der Server holt es von selbst.
+- Jeder Merge nach `main` veröffentlicht das Docker-Image, und der Server holt es von selbst.
