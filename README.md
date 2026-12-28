@@ -59,6 +59,7 @@ Reine ES-Module ohne Pakete. `build.mjs` kopiert `app/` nach `dist/` und trägt 
 | `tests/` | `app.mjs` ohne Browser, `browser/` mit echtem Browser, `daten/` ein Lied aus Version 1 samt seinen Tönen |
 | `tools/training/` | Handschrifterkennung neu trainieren |
 | `tools/stimme.py` | Laute für den Gesang (`app/klang/stimme.bin`) neu erzeugen |
+| `tools/sprecher.py` | Laute der klaren Einzelstimmen (`app/klang/sprecher.bin`) neu erzeugen |
 | `tools/saenger.py` | Sängerinnen und Sänger des Chors (`app/klang/saenger-*.bin`) neu erzeugen |
 | `tools/instrumente.py` | Instrumente (`app/klang/*.kna`) neu erzeugen |
 
@@ -102,7 +103,7 @@ Der Programmcode steht unter der GPL 3 (siehe [LICENSE](LICENSE)). Für die mitg
   Bass: Black And Blue Basses, Karoryfer Samples, CC0
 - Chorstimmen: VocalSet (J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, 2018, https://zenodo.org/records/1193957), CC BY 4.0,
   geschnitten, auf eine Tonhöhe gezogen und als MP3 gespeichert
-- Mitlaute und Übergänge beim Singen: Laute aus dem Piper-Modell `de_DE-thorsten-medium` der freien Stimme „Thorsten“ (Thorsten Müller, Dominik Kreutz), CC0
+- Klare Einzelstimmen, Mitlaute und Übergänge beim Singen: Laute aus dem Piper-Modell `de_DE-thorsten-medium` der freien Stimme „Thorsten“ (Thorsten Müller, Dominik Kreutz), CC0
 - Handschrifterkennung: selbst trainiert mit dem Datensatz HOMUS (J. Calvo-Zaragoza, J. Oncina, 2014) und, für die
   Lautstärken, mit Handschrift-Schriften von Google Fonts (SIL Open Font License und Apache-Lizenz).
   Im Projekt liegen nur die Gewichte der Netze, nicht die Zeichnungen und Schriften.

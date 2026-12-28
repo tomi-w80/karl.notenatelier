@@ -13,7 +13,7 @@ export const SOUND = {
   horn: { gain: 0.8, rel: 0.17, wet: 0.36, dep: 0.95, kind: 'wind', brass: true }, trumpet: { gain: 0.72, rel: 0.12, wet: 0.26, dep: 0.88, kind: 'wind', brass: true }, trombone: { gain: 0.8, rel: 0.14, wet: 0.28, dep: 0.88, kind: 'wind', brass: true }, tuba: { gain: 0.95, rel: 0.16, wet: 0.24, dep: 0.9, kind: 'wind', brass: true },
   organ: { gain: 0.72, rel: 0.14, wet: 0.42, dep: 0.6, kind: 'pipe' }, harp: { gain: 0.9, rel: 0.8, wet: 0.3, dep: 0.42, kind: 'pluck' }, timpani: { gain: 1.15, rel: 0.7, wet: 0.32, dep: 0.98, kind: 'pluck' },
   glockenspiel: { gain: 0.42, rel: 1.1, wet: 0.32, dep: 0.95, kind: 'pluck' }, xylophone: { gain: 0.62, rel: 0.4, wet: 0.24, dep: 0.95, kind: 'pluck' }, drums: { gain: 1, rel: 0.3, wet: 0.12, dep: 0.35, kind: 'pluck' },
-  synth: { gain: 0.3, rel: 0.24, wet: 0.18, dep: 0.1, kind: 'synth' }, choir: { gain: 0.72, rel: 0.3, wet: 0.45, dep: 0.7, kind: 'choir' },
+  synth: { gain: 0.3, rel: 0.24, wet: 0.18, dep: 0.1, kind: 'synth' }, choir: { gain: 0.72, rel: 0.3, wet: 0.28, dep: 0.5, kind: 'choir' },
 };
 // Spieltechniken, die ein Instrument kennt. trem heißt je nach Instrument Tremolo, Wirbel oder Flatterzunge.
 export const techniques = (inst) => {

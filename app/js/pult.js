@@ -14,7 +14,7 @@ const pct = (v) => `${v} %`;
 
 // ---------- Raum und Bühne ----------
 // Bühne von vorn, wie vom Zuschauerplatz: unten vorn, oben hinten. Instrumente lassen sich mit Finger oder Stift verschieben.
-const spot = (p) => ({ x: 50 + Math.sign(panOf(p)) * Math.abs(panOf(p)) ** 0.55 * (46 - 9 * depOf(p)), y: 88 - depOf(p) * 56, k: 1.08 - 0.3 * depOf(p) });
+const spot = (p, song) => ({ x: 50 + Math.sign(panOf(p)) * Math.abs(panOf(p)) ** 0.55 * (46 - 9 * depOf(p, song)), y: 88 - depOf(p, song) * 56, k: 1.08 - 0.3 * depOf(p, song) });
 // Rückwand je Raum, 400 × 130
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
 const arch = (x, w, y, h, c) => `<path class="${c}" d="M${x} ${y + h}V${y + w / 2}A${w / 2} ${w / 2} 0 0 1 ${x + w} ${y + w / 2}V${y + h}Z"/>`;
@@ -37,7 +37,7 @@ export function stageDialog(x) {
     <div id="add" hidden></div>
     ${range('wet', 'Hall im Raum', Math.round((x.song().wet ?? 0.5) * 100), 0, 100, pct)}`;
   const pod = d.$('#podium'), box = d.$('#seats');
-  const place = () => box.querySelectorAll('.seat').forEach((b) => { const s = spot(part(b.dataset.p)); b.style.left = `${s.x}%`; b.style.top = `${s.y}%`; b.style.zIndex = Math.round(s.y); b.style.setProperty('--k', s.k); b.classList.toggle('sel', b.dataset.p === on); });
+  const place = () => box.querySelectorAll('.seat').forEach((b) => { const s = spot(part(b.dataset.p), x.song()); b.style.left = `${s.x}%`; b.style.top = `${s.y}%`; b.style.zIndex = Math.round(s.y); b.style.setProperty('--k', s.k); b.classList.toggle('sel', b.dataset.p === on); });
   const wall = () => { const k = x.song().room || ROOM; pod.dataset.room = k; pod.querySelector('.wall').innerHTML = WALLS[k]; };
   const seats = () => { box.innerHTML = x.song().parts.map((p) => `<button type="button" class="seat" data-p="${p.id}" aria-label="${esc(p.name)}, verschieben mit den Pfeiltasten">${instIcon(p.inst)}<span>${esc(p.name)}</span></button>`).join(''); place(); };
   // Leiste unter der Bühne: was mit dem gewählten Instrument geht, sonst Neues dazustellen
@@ -54,7 +54,7 @@ export function stageDialog(x) {
     if (!list.length) return x.toast('Der ganze Chor steht schon auf der Bühne.');
     const fresh = list.map((i) => newPart(i));
     // Steht dort schon jemand, einen Schritt daneben
-    x.structure((s) => { for (const p of fresh) { s.parts.push(p); const c = spot(p); if (s.parts.some((q) => q !== p && Math.hypot(spot(q).x - c.x, spot(q).y - c.y) < 7)) p.pan = Math.max(-1, Math.min(1, panOf(p) + (panOf(p) >= 0 ? 0.3 : -0.3))); } numberNames(s.parts); });
+    x.structure((s) => { for (const p of fresh) { s.parts.push(p); const c = spot(p, s); if (s.parts.some((q) => q !== p && Math.hypot(spot(q, s).x - c.x, spot(q, s).y - c.y) < 7)) p.pan = Math.max(-1, Math.min(1, panOf(p) + (panOf(p) >= 0 ? 0.3 : -0.3))); } numberNames(s.parts); });
     seats();
     if (fresh.length === 1) { pick(fresh[0].id); x.hear(part(fresh[0].id)); } else bar();
     pod.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -82,7 +82,7 @@ export function stageDialog(x) {
   const drop = () => { if (!drag) return; drag.b.classList.remove('move'); pick(drag.b.dataset.p); if (!x.player.playing) x.hear(part(on)); drag = null; };
   pod.addEventListener('pointerup', drop);
   pod.addEventListener('pointercancel', drop);
-  pod.addEventListener('keydown', (e) => { const b = e.target.closest('.seat'), m = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (!b) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pick(b.dataset.p); } if (!m) return; e.preventDefault(); const s = spot(part(b.dataset.p)); put(b.dataset.p, s.x + m[0], s.y + m[1], 'taste'); });
+  pod.addEventListener('keydown', (e) => { const b = e.target.closest('.seat'), m = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (!b) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pick(b.dataset.p); } if (!m) return; e.preventDefault(); const s = spot(part(b.dataset.p), x.song()); put(b.dataset.p, s.x + m[0], s.y + m[1], 'taste'); });
   wire(d, x, (s, k, v) => { if (k === 'room') s.room = v; else s.wet = v / 100; }, (k) => { if (k === 'room') { wall(); if (!x.player.playing) x.hear(x.song().parts[0]); } });
   wall(); seats(); bar();
   d.el.addEventListener('close', x.done);
@@ -96,18 +96,18 @@ function wire(d, x, set, after = () => {}) {
 
 // ---------- Chor ----------
 const count = (v) => `${v} Sänger`;
-const CHOIR_INFO = { konzert: 'ausgebildete Stimmen, voll und rund', kirche: 'schlicht und verschmolzen, wenig Vibrato', kinder: 'helle, klare Kinderstimmen', jugend: 'junge, leichte Stimmen', frauen: 'nur Frauenstimmen, auch in den tiefen Lagen', maenner: 'nur Männerstimmen, auch in den hohen Lagen' };
+const CHOIR_INFO = { klar: 'je Stimme eine Person, nah und ohne Hall, gut zu verstehen', konzert: 'ausgebildete Stimmen, voll und rund', kirche: 'schlicht und verschmolzen, wenig Vibrato', kinder: 'helle, klare Kinderstimmen', jugend: 'junge, leichte Stimmen', frauen: 'nur Frauenstimmen, auch in den tiefen Lagen', maenner: 'nur Männerstimmen, auch in den hohen Lagen' };
 export function choirDialog(x) {
   const c = choirOf(x.song()), d = x.dialog('Chor', '');
   d.body.innerHTML = `<h3>Welcher Chor singt?</h3><div class="rooms" data-set="k">${Object.entries(CHOIRS).map(([k, n]) => `<button type="button" data-v="${k}" aria-pressed="${k === c.k}"><b>${n}</b><small>${CHOIR_INFO[k]}</small></button>`).join('')}</div>
-    ${range('n', 'Größe des ganzen Chors', c.n, 4, 100, count)}
+    <div id="size"${c.k === 'klar' ? ' hidden' : ''}>${range('n', 'Größe des ganzen Chors', c.n, 4, 100, count)}</div>
     <h3>Ohne Liedtext singen sie</h3>${chips(Object.entries(VOWELS), c.vow, 'vow')}
     ${range('vi', 'Vibrato', Math.round(c.vi * 100), 0, 100, pct)}${range('br', 'Atem', Math.round(c.br * 100), 0, 100, pct)}
     <div class="btns"><button class="btn go" type="button" id="probe">${ui('play')}Anhören</button></div>
-    <p class="note">Alle Stimmen sind Aufnahmen echter Menschen. Darum klingen Töne auf Ah, Oh und Uh am echtesten. Bei Liedtext berechnet das Gerät die Mitlaute und Übergänge: Ein echter Chor spricht deutlicher, vor allem bei schnellen Stellen und sehr hohen Tönen.</p>
-    <p class="note">Kinder- und Jugendchor entstehen aus Frauenstimmen, die kleiner und heller gemacht werden.</p>
+    <p class="note">„Klare Stimmen“ kommen von einer freien deutschen Computerstimme, die von einem echten Sprecher gelernt hat. Ihre Laute bleiben, wie sie sind, dein Gerät ändert nur Tonhöhe und Länge. Ein Mensch singt freier, vor allem bei schnellen Stellen und sehr hohen Tönen.</p>
+    <p class="note">In den Chören singen Aufnahmen echter Sängerinnen und Sänger. Töne auf Ah, Oh und Uh klingen dort am echtesten. Kinder- und Jugendchor entstehen aus Frauenstimmen, die kleiner und heller gemacht werden.</p>
     <p class="note">Solo, Duett, Trio und Quartett stellst du am Takt ein. Dort singt je Stimme nur eine Person.</p>`;
-  wire(d, x, (s, k, v) => { const q = (s.choir = choirOf(s)); q[k] = k === 'vi' || k === 'br' ? v / 100 : v; });
+  wire(d, x, (s, k, v) => { const q = (s.choir = { ...choirOf(s), own: 1 }); q[k] = k === 'vi' || k === 'br' ? v / 100 : v; }, (k) => { if (k === 'k') d.$('#size').hidden = choirOf(x.song()).k === 'klar'; });
   // Ein Akkord mit den Chorstimmen des Lieds
   const chord = { soprano: 72, alto: 67, tenor: 64, basso: 48 };
   d.$('#probe').onclick = () => { const l = x.song().parts.filter((p) => chord[p.inst]); if (!l.length) return x.toast('Füge zuerst eine Chorstimme hinzu, zum Beispiel unter „Bühne“ mit „Ganzer Chor“.'); if (x.player.playing) x.player.pause(); Promise.all(l.map((p) => x.player.note(p, chord[p.inst], 2.5))).catch(() => x.toast('Die Chorstimmen konnten nicht geladen werden.', true)); };
@@ -151,9 +151,9 @@ export function techDialog(x, id) {
 }
 
 // ---------- Klangregler einer Stimme ----------
-export function fine(p, slider) {
+export function fine(p, slider, song) {
   const own = INSTRUMENTS[p.inst].fam === 'streicher', chip = (k, on, t) => `<button type="button" data-x="${k}" aria-pressed="${on}">${t}</button>`;
-  return `${slider('pan', (panOf(p) + 1) / 2, 'Links und rechts', 'Links', 'Rechts')}${slider('dep', depOf(p), 'Vorn und hinten', 'Vorn', 'Hinten')}${slider('lo', ((p.lo || 0) + 1) / 2, 'Bässe', 'Bässe', '')}${slider('hi', ((p.hi || 0) + 1) / 2, 'Höhen', 'Höhen', '')}` +
+  return `${slider('pan', (panOf(p) + 1) / 2, 'Links und rechts', 'Links', 'Rechts')}${slider('dep', depOf(p, song), 'Vorn und hinten', 'Vorn', 'Hinten')}${slider('lo', ((p.lo || 0) + 1) / 2, 'Bässe', 'Bässe', '')}${slider('hi', ((p.hi || 0) + 1) / 2, 'Höhen', 'Höhen', '')}` +
     (own || canGroup(p.inst) ? `<div class="staves">${canGroup(p.inst) ? chip('grp', !!p.grp, p.grp ? 'Ganze Gruppe' : 'Einzeln') : ''}${chip('vib', p.vib !== false, 'Vibrato')}</div>` : '');
 }
 

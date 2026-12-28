@@ -80,9 +80,9 @@ export const bpmText = (tp) => ({ set: `♩ = ${Math.round(tp.bpm)}`, rit: 'rit.
 // Der Dirigent bestimmt, wie frei gespielt wird
 export const STYLES = { streng: ['Genau', 'exakt nach Noten, ohne Schwankungen'], natur: ['Natürlich', 'kleine Unterschiede wie bei echten Spielern'], frei: ['Ausdrucksvoll', 'das Tempo atmet, Phrasen blühen auf, der Schluss wird breiter'] };
 // Chor des Liedes: song.choir = { k: Art, n: Sänger, vow: Vokal ohne Text, br: Atem 0…1, vi: Vibrato 0…1 }
-export const CHOIRS = { konzert: 'Konzertchor', kirche: 'Kirchenchor', kinder: 'Kinderchor', jugend: 'Jugendchor', frauen: 'Frauenchor', maenner: 'Männerchor' };
+export const CHOIRS = { klar: 'Klare Stimmen', konzert: 'Konzertchor', kirche: 'Kirchenchor', kinder: 'Kinderchor', jugend: 'Jugendchor', frauen: 'Frauenchor', maenner: 'Männerchor' };
 export const VOWELS = { a: 'Ah', o: 'Oh', u: 'Uh', e: 'Eh', i: 'Ih', m: 'Summen' };
-export const choirOf = (song) => ({ k: 'konzert', n: 32, vow: 'a', br: 0.5, vi: 0.5, ...song.choir });
+export const choirOf = (song) => ({ k: 'klar', n: 32, vow: 'a', br: 0.5, vi: 0.5, ...song.choir });
 export const ENSEMBLES = { solo: ['Solo', 1], duett: ['Duett', 2], trio: ['Trio', 3], quartett: ['Quartett', 4], tutti: ['Tutti', 0] };
 export const VERSES = 4;
 const START_MARKS = ['dyn', 'hp', 'sl', 'ly', 'tq'], END_MARKS = ['hpe', 'sle'];
@@ -606,7 +606,10 @@ export function validate(o) {
   if (Number.isFinite(o.wet)) extra.wet = num(o.wet, 0, 1, 0.5);
   if (Number.isFinite(o.vol)) extra.vol = num(o.vol, 0, 1.5, 1);
   if (Object.hasOwn(STYLES, o.style ?? '')) extra.style = o.style;
-  if (o.choir && typeof o.choir === 'object') { const c = o.choir; extra.choir = { k: Object.hasOwn(CHOIRS, c.k ?? '') ? c.k : 'konzert', n: Math.round(num(c.n, 4, 100, 32)), vow: Object.hasOwn(VOWELS, c.vow ?? '') ? c.vow : 'a', br: num(c.br, 0, 1, 0.5), vi: num(c.vi, 0, 1, 0.5) }; }
+  if (o.choir && typeof o.choir === 'object') { const c = o.choir; extra.choir = { k: Object.hasOwn(CHOIRS, c.k ?? '') ? c.k : 'konzert', n: Math.round(num(c.n, 4, 100, 32)), vow: Object.hasOwn(VOWELS, c.vow ?? '') ? c.vow : 'a', br: num(c.br, 0, 1, 0.5), vi: num(c.vi, 0, 1, 0.5), ...(c.own ? { own: 1 } : {}) }; }
+  // Das Beispiel-Rocklied aus 5.1 und 5.2 kam mit einem großen Jugendchor. Wer daran nichts geändert hat, bekommt die klaren Stimmen
+  const c = extra.choir;
+  if (o.title === 'Lauter als der Regen' && !c?.own && c?.k === 'jugend' && c.n === 40 && c.vow === 'a' && c.br === 0.5 && c.vi === 0.5) c.k = 'klar';
   return {
     app: 'karls-notenatelier', v: 5, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
     tempo: num(o.tempo, 20, 300, 100), created: num(o.created, 0, 1e14, Date.now()), modified: num(o.modified, 0, 1e14, Date.now()), ...extra, parts, measures,

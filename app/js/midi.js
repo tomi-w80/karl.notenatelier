@@ -45,7 +45,7 @@ export function songMidi(song) {
       c = i % 15;
       if (c >= 9) c++;
     }
-    const ev = [{ t: 0, o: 0, b: txt(3, p.name) }, { t: 0, o: 2, b: [176 | c, 7, Math.round(p.vol * 127)] }, { t: 0, o: 2, b: [176 | c, 10, Math.max(0, Math.min(127, Math.round(64 + panOf(p) * 63)))] }, { t: 0, o: 2, b: [176 | c, 91, Math.round(revOf(p) * 127)] }];
+    const ev = [{ t: 0, o: 0, b: txt(3, p.name) }, { t: 0, o: 2, b: [176 | c, 7, Math.round(p.vol * 127)] }, { t: 0, o: 2, b: [176 | c, 10, Math.max(0, Math.min(127, Math.round(64 + panOf(p) * 63)))] }, { t: 0, o: 2, b: [176 | c, 91, Math.round(revOf(p, song) * 127)] }];
     if (port) ev.push({ t: 0, o: -1, b: [255, 33, 1, port] });
     if (!drum) ev.push({ t: 0, o: 1, b: [192 | c, gm] });
     let sound = gm;
