@@ -1,218 +1,81 @@
 // Klang: aufgenommene Instrumente abspielen, Wiedergabe steuern, WAV berechnen.
 import { INSTRUMENTS, compile } from './model.js';
 import { Choir, LEAD, phrases, willSing } from './chor.js';
+import { SOUND, bankOf, loadBank, prepare, tone } from './klang.js';
+import { ROOM, ROOMS, impulse } from './raum.js';
 
-const NOTES = {
-  piano: 'A0 C1 Ds1 Fs1 A1 C2 Ds2 Fs2 A2 C3 Ds3 Fs3 A3 C4 Ds4 Fs4 A4 C5 Ds5 Fs5 A5 C6 Ds6 Fs6 A6 C7 Ds7 Fs7 A7 C8',
-  guitar: 'E2 G2 Bb2 Db3 E3 G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 Db6',
-  bass: 'B0 E1 A1 D2 G2 C3 F3 Bb3 Eb4 Ab4',
-  violin: 'G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 Db6 E6 G6 E7',
-  cello: 'C2 Eb2 Gb2 A2 C3 Eb3 Gb3 A3 C4 Eb4 Gb4 A4 C5 Eb5 A5',
-  flute: 'B3 D4 F4 Ab4 B4 D5 F5 Ab5 B5 D6 F6 Ab6 C7',
-  organ: 'C2 F2 Bb2 Eb3 Ab3 Db4 Gb4 B4 E5 A5 D6 G6 C7',
-  trumpet: 'E3 G3 Bb3 Db4 E4 G4 Bb4 Db5 E5 G5 Bb5 D6',
-  drums: 'C2 D2 Gb2 Ab2 Bb2 F2 A2 B2 C3 Db3 Eb3 Db2 Eb2',
-  viola: 'C3 E3 Ab3 C4 E4 Ab4 C5 E5 Ab5 C6 E6',
-  contrabass: 'C1 E1 Ab1 C2 E2 Ab2 C3 E3 Ab3',
-  clarinet: 'D3 Gb3 Bb3 D4 Gb4 Bb4 D5 Gb5 Bb5 D6 Gb6',
-  oboe: 'Bb3 D4 Gb4 Bb4 D5 Gb5 Bb5 D6 Gb6',
-  bassoon: 'Bb1 D2 Gb2 Bb2 D3 Gb3 Bb3 D4 Gb4 Bb4',
-  piccolo: 'D5 Gb5 Bb5 D6 Gb6 Bb6 D7 Gb7 Bb7',
-  sax: 'Db3 F3 A3 Db4 F4 A4 Db5 F5 A5',
-  horn: 'B1 Eb2 G2 B2 Eb3 G3 B3 Eb4 G4 B4 Eb5 F5',
-  trombone: 'E2 Ab2 C3 E3 Ab3 C4 E4 Ab4 C5',
-  tuba: 'D1 Gb1 Bb1 D2 Gb2 Bb2 D3 Gb3 Bb3 D4',
-  harp: 'C1 F1 Bb1 Eb2 Ab2 Db3 Gb3 B3 E4 A4 D5 G5 C6 F6 Bb6',
-  timpani: 'C2 E2 Ab2 C3 E3 Ab3 C4',
-  glockenspiel: 'G5 C6 F6 Bb6 Eb7 Ab7 C8',
-  xylophone: 'F4 Bb4 Eb5 Ab5 Db6 Gb6 B6 E7 A7 C8',
-  choir: 'E2 Ab2 C3 E3 Ab3 C4 E4 Ab4 C5 E5 Ab5 C6',
-};
-const SOUND = { // gain: Grundlautstärke, rel: Ausklang in s, loop: gehaltener Ton
-  piano: { gain: 1, rel: 0.28, wet: 0.16 }, guitar: { gain: 1, rel: 0.2, wet: 0.14 }, bass: { gain: 1.15, rel: 0.12, wet: 0.04 },
-  violin: { gain: 0.72, rel: 0.2, loop: true, wet: 0.24, soft: 0.03 }, cello: { gain: 0.85, rel: 0.24, loop: true, wet: 0.22, soft: 0.03 },
-  flute: { gain: 0.62, rel: 0.14, loop: true, wet: 0.24 }, organ: { gain: 0.5, rel: 0.12, loop: true, wet: 0.3 },
-  trumpet: { gain: 0.66, rel: 0.12, loop: true, wet: 0.18 }, drums: { gain: 1, rel: 0.3, wet: 0.08 }, synth: { gain: 0.3, rel: 0.22, wet: 0.15 },
-  viola: { gain: 0.76, rel: 0.22, loop: true, wet: 0.24, soft: 0.035 }, contrabass: { gain: 1, rel: 0.25, loop: true, wet: 0.18, soft: 0.03 },
-  clarinet: { gain: 0.62, rel: 0.13, loop: true, wet: 0.24, soft: 0.015 }, oboe: { gain: 0.55, rel: 0.13, loop: true, wet: 0.24, soft: 0.015 },
-  bassoon: { gain: 0.72, rel: 0.14, loop: true, wet: 0.22, soft: 0.015 }, piccolo: { gain: 0.42, rel: 0.13, loop: true, wet: 0.24, soft: 0.01 },
-  sax: { gain: 0.62, rel: 0.14, loop: true, wet: 0.2, soft: 0.012 }, horn: { gain: 0.74, rel: 0.2, loop: true, wet: 0.32, soft: 0.02 },
-  trombone: { gain: 0.72, rel: 0.15, loop: true, wet: 0.24, soft: 0.012 }, tuba: { gain: 0.95, rel: 0.18, loop: true, wet: 0.2, soft: 0.015 },
-  harp: { gain: 0.95, rel: 0.7, wet: 0.28 }, timpani: { gain: 1.25, rel: 0.9, wet: 0.3 }, glockenspiel: { gain: 0.5, rel: 1.1, wet: 0.3 }, xylophone: { gain: 0.75, rel: 0.4, wet: 0.2 },
-  choir: { gain: 0.72, rel: 0.3, loop: true, wet: 0.4, soft: 0.06 },
-};
-const bankOf = (inst) => INSTRUMENTS[inst]?.bank || inst;
+
 const FULL_WET = 0.7; // Hallregler ganz rechts
 export const panOf = (p) => p.pan ?? INSTRUMENTS[p.inst].pan;
-export const revOf = (p) => p.rev ?? SOUND[bankOf(p.inst)].wet / FULL_WET;
-const PC = { C: 0, Db: 1, D: 2, Ds: 3, Eb: 3, E: 4, F: 5, Fs: 6, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
-const toMidi = (n) => PC[n.slice(0, -1)] + 12 * (+n.slice(-1) + 1);
+export const revOf = (p) => p.rev ?? SOUND[bankOf(p)].wet / FULL_WET;
+export const depOf = (p) => p.dep ?? SOUND[bankOf(p)].dep;
 
 // ---------- Klänge laden ----------
-const banks = {};
-let decoder = null;
-export function loadInstrument(inst) {
-  if (inst === 'synth') return Promise.resolve([]);
-  inst = bankOf(inst);
-  return (banks[inst] ??= (async () => {
-    decoder ??= new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
-    const list = await Promise.all(NOTES[inst].split(' ').map(async (n) => {
-      const r = await fetch(`klang/${inst}_${n}.mp3`);
-      if (!r.ok) throw new Error(`Klang ${inst} ${n} konnte nicht geladen werden.`);
-      const data = await r.arrayBuffer();
-      const buf = await new Promise((ok, no) => { const p = decoder.decodeAudioData(data, ok, no); p?.then?.(ok, no); });
-      return prepare(inst, toMidi(n), buf);
-    }));
-    list.sort((a, b) => a.midi - b.midi);
-    banks[inst].ready = list;
-    return list;
-  })().catch((e) => { delete banks[inst]; throw e; }));
-}
 export const choir = new Choir();
-export const loadFor = (song) => Promise.all([...[...new Set(song.parts.map((p) => p.inst))].map(loadInstrument), willSing(song) ? choir.load().catch((e) => console.warn(e)) : null]);
-
-function prepare(inst, midi, buf) {
-  const d = buf.getChannelData(0), sr = buf.sampleRate, s = SOUND[inst];
-  let peak = 0;
-  for (let i = 0; i < d.length; i += 3) peak = Math.max(peak, Math.abs(d[i]));
-  let on = 0;
-  while (on < d.length && Math.abs(d[on]) < peak * 0.02) on++;
-  on = Math.max(0, on / sr - 0.004);
-  // Alle Aufnahmen auf gleiche Lautheit bringen
-  let sum = 0, n = 0;
-  for (let i = Math.floor((on + 0.03) * sr); i < Math.min(d.length, (on + 0.6) * sr); i += 2) { sum += d[i] * d[i]; n++; }
-  const rms = Math.sqrt(sum / Math.max(1, n)) || 1;
-  const gain = inst === 'drums' ? Math.min(12, 0.55 / (peak || 1)) : Math.min(14, 0.085 / rms, 0.8 / (peak || 1));
-  const out = { midi, buf, on, gain };
-  if (s.loop) {
-    // Gehaltener Ton: Ende weich in den Anfang der Schleife überblenden
-    const a = Math.floor(1.1 * sr), b = Math.floor(Math.min(buf.duration - 0.12, 2.9) * sr), x = Math.floor(0.35 * sr);
-    if (b - a > x * 2) {
-      for (let c = 0; c < buf.numberOfChannels; c++) {
-        const q = buf.getChannelData(c);
-        for (let i = 0; i < x; i++) { const t = i / x; q[b - x + i] = q[b - x + i] * Math.cos((t * Math.PI) / 2) + q[a - x + i] * Math.sin((t * Math.PI) / 2); }
-      }
-      out.loop = [a / sr, b / sr];
-    }
-  }
-  return out;
+const lenOf = (n) => Math.max(0.05, n.e - n.s);
+// Alles laden und entpacken, was das Lied zum Klingen braucht
+export async function loadFor(song, C = compile(song)) {
+  const by = new Map(song.parts.map((p) => [p.id, { bank: bankOf(p), notes: [] }]));
+  for (const n of C.notes) by.get(n.part)?.notes.push({ ...n, len: lenOf(n) });
+  await Promise.all([prepare([...by.values()]), willSing(song) ? choir.load().catch((e) => console.warn(e)) : null]);
 }
+export const loadInstrument = (inst) => loadBank(bankOf({ inst }));
 
 // ---------- Mischpult ----------
-function reverbIR(ctx) {
-  const len = Math.floor(ctx.sampleRate * 1.9), ir = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = ir.getChannelData(c);
-    let lp = 0, seed = 1234 + c * 999;
-    for (let i = 0; i < len; i++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const t = i / len, k = 0.55 - 0.45 * t;
-      lp += k * ((seed / 2147483648 - 1) - lp);
-      d[i] = lp * (1 - t) ** 3.2 * (i < 400 ? i / 400 : 1);
-    }
-  }
-  return ir;
-}
-export function mixer(ctx) {
-  const out = ctx.createGain(), comp = ctx.createDynamicsCompressor(), rev = ctx.createConvolver(), chans = {};
-  comp.threshold.value = -10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18; comp.knee.value = 12;
-  rev.buffer = reverbIR(ctx);
-  out.gain.value = 0.95;
-  rev.connect(out); out.connect(comp); comp.connect(ctx.destination);
+// Weg eines Instruments: Klangregler → Entfernung → Lautstärke → links/rechts → Ausgang, dazu zwei Wege in den Raum
+export function mixer(ctx, live = false) {
+  const out = ctx.createGain(), limit = ctx.createDynamicsCompressor(), late = ctx.createGain(), early = ctx.createGain(), chans = {}, meter = live && ctx.createAnalyser ? ctx.createAnalyser() : null;
+  limit.threshold.value = -4; limit.ratio.value = 12; limit.attack.value = 0.003; limit.release.value = 0.2; limit.knee.value = 5;
+  out.connect(limit); limit.connect(ctx.destination);
+  if (meter) { meter.fftSize = 1024; limit.connect(meter); }
+  let room = null, wet = null;
+  const enter = (id) => {
+    if (room === id) return;
+    room = id;
+    const old = wet, now = ctx.currentTime, g = ctx.createGain(), parts = [[late, 'late'], [early, 'early']].map(([from, kind]) => { const c = ctx.createConvolver(); c.normalize = false; c.buffer = impulse(ctx, id, kind); from.connect(c); c.connect(g); return [from, c]; });
+    g.connect(out); wet = { g, parts };
+    if (old) { g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(1, now + 0.3); old.g.gain.setValueAtTime(1, now); old.g.gain.linearRampToValueAtTime(0, now + 0.3); for (const [from, c] of old.parts) from.disconnect(c); setTimeout(() => old.g.disconnect(), 8000); }
+  };
+  const read = new Float32Array(1024), level = (an) => { an.getFloatTimeDomainData(read); let e = 0, n = an.fftSize; for (let i = 0; i < n; i++) e = Math.max(e, Math.abs(read[i])); return e; };
   return {
     ctx, out,
     set(song, now = false) {
-      const solo = song.parts.some((p) => p.solo);
+      const solo = song.parts.some((p) => p.solo), hall = song.wet ?? 0.5;
+      enter(ROOMS[song.room] ? song.room : ROOM);
+      const to = (q, x, hard) => { if (hard) { q.cancelScheduledValues?.(0); q.value = x; } else q.setTargetAtTime(x, ctx.currentTime, 0.02); };
       for (const p of song.parts) {
-        let c = chans[p.id];
-        if (!c || c.inst !== p.inst) {
-          c = chans[p.id] = { inst: p.inst, g: ctx.createGain(), send: ctx.createGain() };
+        let c = chans[p.id], hard = now;
+        if (!c) {
+          c = chans[p.id] = { in: ctx.createGain(), lo: ctx.createBiquadFilter(), hi: ctx.createBiquadFilter(), air: ctx.createBiquadFilter(), g: ctx.createGain(), dry: ctx.createGain(), late: ctx.createGain(), early: ctx.createGain() };
+          c.lo.type = 'lowshelf'; c.lo.frequency.value = 220; c.hi.type = 'highshelf'; c.hi.frequency.value = 3200; c.air.type = 'highshelf'; c.air.frequency.value = 4500;
+          c.in.connect(c.lo); c.lo.connect(c.hi); c.hi.connect(c.air); c.air.connect(c.g);
           let end = c.g;
           if (ctx.createStereoPanner) { end = c.pan = ctx.createStereoPanner(); c.g.connect(end); }
-          end.connect(out); end.connect(c.send); c.send.connect(rev);
-          now = true;
+          end.connect(c.dry); c.dry.connect(out); end.connect(c.late); c.late.connect(late); end.connect(c.early); c.early.connect(early);
+          if (live && ctx.createAnalyser) { c.meter = ctx.createAnalyser(); c.meter.fftSize = 1024; end.connect(c.meter); }
+          hard = true;
         }
-        const v = p.mute || (solo && !p.solo) ? 0 : p.vol * p.vol * 1.5;
-        const to = (q, x) => { if (now) { q.cancelScheduledValues?.(0); q.value = x; } else q.setTargetAtTime(x, ctx.currentTime, 0.02); };
-        to(c.g.gain, v);
-        if (c.pan) to(c.pan.pan, panOf(p));
-        to(c.send.gain, revOf(p) * FULL_WET);
+        const v = p.mute || (solo && !p.solo) ? 0 : p.vol * p.vol * 1.5, dep = depOf(p);
+        to(c.g.gain, v, hard);
+        if (c.pan) to(c.pan.pan, panOf(p) * (1 - 0.15 * dep), hard);
+        to(c.lo.gain, (p.lo || 0) * 12, hard); to(c.hi.gain, (p.hi || 0) * 12, hard);
+        // Weiter hinten: leiser und matter direkt, dafür mehr Raum
+        to(c.air.gain, -4.5 * dep, hard); to(c.dry.gain, 1 - 0.38 * dep, hard);
+        to(c.late.gain, revOf(p) * FULL_WET * (0.75 + 0.6 * dep) * hall * 2, hard); to(c.early.gain, (0.25 + 0.55 * dep) * Math.min(1, revOf(p) * 3) * Math.min(1, hall * 2), hard);
       }
-      out.gain.value = 0.95 * Math.min(1, Math.sqrt(8 / song.parts.length)); // großes Orchester: Platz nach oben lassen
+      for (const id of Object.keys(chans)) if (!song.parts.some((p) => p.id === id)) { for (const x of Object.values(chans[id])) x.disconnect(); delete chans[id]; }
+      to(out.gain, 0.92 * Math.min(1, Math.sqrt(9 / Math.max(9, song.parts.length + 3))) * (song.vol ?? 1), now);
     },
-    chan: (id) => chans[id]?.g || out,
+    chan: (id) => chans[id]?.in || out,
+    // Pegel für die Anzeige, 0 … 1
+    level: (id) => (id === undefined ? (meter ? level(meter) : 0) : chans[id]?.meter ? level(chans[id].meter) : 0),
   };
 }
 
-// Einen Ton erzeugen. dur = Infinity: klingt, bis stop() gerufen wird.
-// amp: Lautstärke aus der Dynamik (1 = mf) · env: [[Sekunden, amp], …], wenn sie sich im Ton ändert
-export function voice(ctx, dest, inst, midi, when, dur, vel = 0.8, amp = 1, env = null) {
-  inst = bankOf(inst);
-  const S = SOUND[inst], g = ctx.createGain(), level = S.gain * (0.25 + 0.75 * vel * vel) * (inst === 'drums' ? 0.9 : 1) * amp, src = [];
-  let len = Infinity;
-  if (inst === 'synth') {
-    const f = 440 * 2 ** ((midi - 69) / 12), lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.Q.value = 3;
-    lp.frequency.setValueAtTime(Math.min(12000, f * 9 + 600), when);
-    lp.frequency.exponentialRampToValueAtTime(Math.min(8000, f * 3 + 300), when + 0.45);
-    for (const [type, mul, det, amp] of [['sawtooth', 1, -7, 0.4], ['sawtooth', 1, 7, 0.4], ['square', 0.5, 0, 0.22]]) {
-      const o = ctx.createOscillator(), a = ctx.createGain();
-      o.type = type; o.frequency.value = f * mul; o.detune.value = det; a.gain.value = amp;
-      o.connect(a); a.connect(lp); o.start(when);
-      src.push(o);
-    }
-    lp.connect(g);
-  } else {
-    const bank = banks[inst]?.ready;
-    if (!bank?.length) return null;
-    const s = bank.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
-    if (inst === 'drums' && s.midi !== midi) return null;
-    const b = ctx.createBufferSource(), trim = ctx.createGain();
-    b.buffer = s.buf;
-    b.playbackRate.value = 2 ** ((midi - s.midi) / 12);
-    trim.gain.value = s.gain;
-    if (s.loop) { b.loop = true; [b.loopStart, b.loopEnd] = s.loop; } else len = (s.buf.duration - s.on) / b.playbackRate.value;
-    b.connect(trim); trim.connect(g); b.start(when, s.on);
-    src.push(b);
-  }
-  const at = inst === 'synth' ? 0.012 : S.soft || 0.002;
-  g.gain.setValueAtTime(0, when);
-  g.gain.linearRampToValueAtTime(level, when + at);
-  let tail = g;
-  if (amp < 0.7 && !env && inst !== 'synth') { // leise gespielt klingt auch weicher
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.Q.value = 0.3; lp.frequency.value = 2200 + amp * 11000;
-    tail.connect(lp); tail = lp;
-  }
-  if (env) {
-    const e = ctx.createGain();
-    e.gain.setValueAtTime(1, when);
-    for (const [s, a] of env) e.gain.linearRampToValueAtTime(a / amp, when + Math.max(0.01, s));
-    tail.connect(e); tail = e;
-  }
-  tail.connect(dest);
-  const v = {
-    end: when + len,
-    stop(t, rel = S.rel) {
-      t = Math.max(t, when + at);
-      try {
-        g.gain.cancelScheduledValues(t);
-        g.gain.setValueAtTime(level, t);
-        g.gain.setTargetAtTime(0, t, rel / 3.5);
-        src.forEach((o) => o.stop(t + rel * 2));
-        v.end = t + rel * 2;
-      } catch { /* schon beendet */ }
-    },
-    kill() { try { g.gain.cancelScheduledValues(0); g.gain.value = 0; src.forEach((o) => o.stop()); } catch { /* schon beendet */ } },
-  };
-  src[0].onended = () => { g.disconnect(); if (tail !== g) tail.disconnect(); };
-  if (inst === 'drums') { if (len < Infinity) src[0].stop(when + len + 0.05); } else if (dur < Infinity) v.stop(when + Math.max(0.05, dur));
-  return v;
-}
 // Eine Note aus compile() zum Klingen bringen: Staccato kurz, unter Bögen gebunden
-function sound(ctx, mix, C, inst, n, when) {
-  const len = n.e - n.s, dur = n.gate ? Math.max(0.07, len * n.gate) : n.leg ? len + 0.04 : len * 0.97;
-  return voice(ctx, mix.chan(n.part), inst, n.midi, when, dur, n.vel, n.amp, n.env?.map(([t, a]) => [C.toSec(n.t + t) - n.s, a]));
+function sound(ctx, mix, C, bank, n, when) {
+  const len = n.e - n.s, dur = n.gate ? Math.max(0.07, len * n.gate) : n.leg ? len + 0.05 : n.ten ? len : Math.max(0.05, len * 0.97 - (n.breath || 0));
+  return tone(ctx, mix.chan(n.part), bank, n.env ? { ...n, env: n.env.map(([t, a]) => [C.toSec(n.t + t) - n.s, a]) } : n, when, dur);
 }
 // Eine gesungene Phrase abspielen. when: Zeitpunkt des ersten Tons, auch schon vorbei (dann mitten hinein)
 const SING_GAIN = 1.2;
@@ -250,7 +113,7 @@ export class Player {
     if (!this.ctx) {
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* nur iOS */ }
       this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-      this.mix = mixer(this.ctx);
+      this.mix = mixer(this.ctx, true);
     }
     if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise((r) => { setTimeout(r, 800); })]);
     return this.ctx;
@@ -370,12 +233,14 @@ export class Player {
   }
   schedule(a, b, base) {
     const { C, ctx, mix, song } = this, inst = {};
-    for (const p of song.parts) inst[p.id] = p.inst;
+    for (const p of song.parts) inst[p.id] = bankOf(p);
+    // Die Noten sind nach ihrem Platz in der Partitur geordnet; gespielt weichen sie ein paar Millisekunden ab
+    const near = 0.06;
     let i = 0, z = C.notes.length;
-    while (i < z) { const m = (i + z) >> 1; if (C.notes[m].s < a - 1e-6) i = m + 1; else z = m; }
-    for (; i < C.notes.length && C.notes[i].s < b - 1e-6; i++) {
+    while (i < z) { const m = (i + z) >> 1; if (C.notes[m].s < a - near) i = m + 1; else z = m; }
+    for (; i < C.notes.length && C.notes[i].s < b + near; i++) {
       const n = C.notes[i];
-      if (n.sung) continue;
+      if (n.sung || n.s < a - 1e-6 || n.s >= b - 1e-6) continue;
       const v = sound(ctx, mix, C, inst[n.part], n, Math.max(ctx.currentTime, base + n.s));
       if (v) this.live.add(v);
     }
@@ -399,18 +264,20 @@ export class Player {
   async note(part, midi, dur = 0.5) {
     await this.wake();
     this.mix.set(this.song);
-    await loadInstrument(part.inst);
-    return voice(this.ctx, this.mix.chan(part.id), part.inst, midi, this.ctx.currentTime, dur, 0.85);
+    const bank = bankOf(part), n = { midi, amp: 1, vel: 0.85, i: (this.count = (this.count || 0) + 1), grp: part.grp, vib: part.vib };
+    await prepare([{ bank, notes: [{ ...n, len: dur === Infinity ? 1 : dur }] }]);
+    return tone(this.ctx, this.mix.chan(part.id), bank, n, this.ctx.currentTime, dur);
   }
 }
 
 // ---------- WAV ----------
 export async function songWav(song, progress = () => {}) {
-  await loadFor(song);
-  const C = compile(song), choral = choir.state === 'an' ? phrases(song, C) : [], pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 2.2) * rate);
+  const C = compile(song);
+  await loadFor(song, C);
+  const choral = choir.state === 'an' ? phrases(song, C) : [], pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 1.2 + Math.min(7, ROOMS[song.room || ROOM]?.t[1] ?? 2)) * rate);
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, length, rate), mix = mixer(ctx);
   mix.set(song, true);
-  const inst = Object.fromEntries(song.parts.map((p) => [p.id, p.inst]));
+  const inst = Object.fromEntries(song.parts.map((p) => [p.id, bankOf(p)]));
   for (const n of C.notes) if (!n.sung) sound(ctx, mix, C, inst[n.part], n, n.s + pre);
   for (const [i, p] of choral.entries()) { const [x] = await choir.need(choral.slice(i, i + 4)); if (x) chant(ctx, mix.chan(p.part), { ...x, buf: null }, p.s + pre); progress((i / choral.length) * 0.5); }
   const tick = setInterval(() => progress(Math.min(0.99, choral.length ? 0.5 + ctx.currentTime / (length / rate) / 2 : ctx.currentTime / (length / rate))), 200);

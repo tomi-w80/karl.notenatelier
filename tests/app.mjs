@@ -337,11 +337,11 @@ await test('Durchstreichen', () => {
 
 // ---------- Offline: Der Service Worker kennt alle Dateien ----------
 await test('Service Worker listet alle Dateien', () => {
-  const src = fs.readFileSync(path.join(APP, 'sw.js'), 'utf8'), get = (k) => src.match(new RegExp(`const ${k} = ([\\[{][\\s\\S]*?[\\]}]);`))[1];
-  const core = Function(`return ${get('CORE')}`)(), sounds = Object.entries(Function(`return ${get('SOUNDS')}`)()).flatMap(([i, l]) => l.split(' ').map((x) => `klang/${i}_${x}.mp3`));
+  const src = fs.readFileSync(path.join(APP, 'sw.js'), 'utf8'), get = (k) => src.match(new RegExp(`const ${k} = ([\\[{'][\\s\\S]*?[\\]}']);`))[1];
+  const core = Function(`return ${get('CORE')}`)(), sounds = Function(`return ${get('KLANG')}`)().split(' ').map((x) => `klang/${x}.kna`);
   for (const f of [...core, ...sounds]) assert.ok(fs.existsSync(path.join(APP, f)), `${f} fehlt`);
   for (const f of fs.readdirSync(path.join(APP, 'js'))) assert.ok(core.includes(`js/${f}`), `js/${f} steht nicht in sw.js`);
-  for (const f of fs.readdirSync(path.join(APP, 'klang'))) assert.ok(f.endsWith('.mp3') ? sounds.includes(`klang/${f}`) : src.includes(`'klang/${f}'`), `klang/${f} steht nicht in sw.js`);
+  for (const f of fs.readdirSync(path.join(APP, 'klang'))) assert.ok(f.endsWith('.kna') ? sounds.includes(`klang/${f}`) : src.includes(`'klang/${f}'`), `klang/${f} steht nicht in sw.js`);
 });
 await test('Seite ohne Inline-Skripte und fremde Server', () => {
   const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
