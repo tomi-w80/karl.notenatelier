@@ -465,7 +465,7 @@ await test('Durchstreichen', () => {
 // ---------- Version 6: Tonhöhe, Übemodus, Bühne ----------
 await test('Höher oder tiefer: alle Beispiellieder klingen genau verschoben und lassen sich zurückdrehen', async () => {
   const midi = (s) => M.compile(s).notes.filter((x) => s.parts.find((p) => p.id === x.part).inst !== 'drums').sort((a, b) => a.t - b.t || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0) || a.midi - b.midi).map((x) => x.midi);
-  for (const make of await Promise.all(EX6.map(async ([, , , f]) => { const s = JSON.stringify(await f()); return () => JSON.parse(s); }))) for (let k = -12; k <= 12; k++) {
+  for (const [name, make] of await Promise.all(EX6.map(async ([k, , , f]) => { const s = JSON.stringify(await f()); return [k, () => JSON.parse(s)]; }))) for (let k = -12; k <= 12; k++) {
     const s = M.validate(make()), was = midi(s), notes = JSON.stringify(s.measures), ties = JSON.stringify(s.measures.map((m) => Object.values(m.ev).map((l) => l.map((e) => e.n.filter((x) => x.t).length))));
     assert.ok(M.transpose(s, k) !== false);
     assert.deepEqual(midi(s), was.map((x) => x + k));
@@ -475,7 +475,7 @@ await test('Höher oder tiefer: alle Beispiellieder klingen genau verschoben und
     M.transpose(s, -k);
     assert.deepEqual(midi(s), was);
     assert.deepEqual(s.measures.map((m) => m.ks), JSON.parse(notes).map((m) => m.ks));
-    if (make !== rock6) assert.equal(JSON.stringify(s.measures), notes); // im Rocklied steht ein Dis, aus dem je nach Tonart ein Es wird
+    if (!['rock', 'ausstieg'].includes(name)) assert.equal(JSON.stringify(s.measures), notes); // dort stehen Dis und andere Vorzeichen, aus denen je nach Tonart ein Es wird
   }
 });
 await test('Tonhöhe: Tonarten und Schreibweise wandern mit', () => {
