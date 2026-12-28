@@ -1,5 +1,5 @@
-// Beispiellieder, eigene kleine Kompositionen: „Morgenlicht“ (beim ersten Start) „Der erste Schnee“ für Chor und Orchester und das Rocklied „Lauter als der Regen“.
-import { layText, newEvent, newSong, setEnsemble, setSpan, sung, voice } from './model.js';
+// Beispiellieder, eigene kleine Kompositionen: „Morgenlicht“ (beim ersten Start) „Der erste Schnee“ für Chor und Orchester und das Rocklied „Lauter als der Regen“. Dazu Karls Lied „Der Ausstieg“.
+import { layText, newEvent, newSong, setEnsemble, setSpan, sung, uid, validate, voice } from './model.js';
 
 const STEP = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 // "G4.8" = Achtel g', "[G3+B3].2" = Akkord, "r.4" = Pause, "*" am Ende = punktiert, "~" = Haltebogen
@@ -183,8 +183,16 @@ export function rockSong() {
   s.choir = { k: 'klar', n: 32, vow: 'a', vi: 0.5, br: 0.5 };
   return s;
 }
+// Karls eigene Lieder liegen als fertige Dateien daneben (tools/lied.mjs) und werden erst beim Öffnen geladen
+const own = (load) => async () => {
+  const s = structuredClone((await load()).default);
+  s.id = uid();
+  for (const m of s.measures) { m.id = uid(); for (const l of Object.values(m.ev)) for (const e of l) e.id = uid(); }
+  return validate(s);
+};
 // Beispiele unter „Meine Lieder“
 export const EXAMPLES = [
+  ['ausstieg', 'Der Ausstieg', 'Lied von Karl für Chor und Orchester', own(() => import('./lied-ausstieg.js'))],
   ['rock', 'Lauter als der Regen', 'Rocklied für Chor, Gitarre, Klavier, Bass und Schlagzeug', rockSong],
   ['bird', 'Alle Vögel sind schon da', 'Volkslied für vierstimmigen Chor und Klavier', birdSong],
   ['snow', 'Der erste Schnee', 'Chor und Orchester', choirSong],
