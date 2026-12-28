@@ -186,8 +186,15 @@ export function newSong(title = 'Neues Lied', { insts = ['piano'], bars = 8, ts 
     parts: numberNames(insts.map((i) => newPart(i))),
     measures: Array.from({ length: bars }, () => newMeasure(ts, ks)),
   };
+  groupStrings(s);
   s.measures[0].sec = { name: 'Intro' };
   return s;
+}
+
+// In großen Besetzungen spielen Streicher als Gruppe, im Quartett jeder für sich
+export function groupStrings(song, ids) {
+  const winds = song.parts.filter((p) => ['holz', 'blech', 'schlag'].includes(INSTRUMENTS[p.inst].fam)).length, low = song.parts.some((p) => p.inst === 'contrabass');
+  if (winds >= 3 || low) for (const p of song.parts) if (INSTRUMENTS[p.inst].fam === 'streicher' && (!ids || ids.has(p.id))) p.grp = true;
 }
 
 // Gleiche Instrumente durchzählen: Violine 1, Violine 2
@@ -208,6 +215,7 @@ export function removePart(song, id) {
 export const partHasNotes = (song, p) => song.measures.some((m) => p.staves.some((s) => m.ev[s.id]?.some((e) => e.n.length)));
 
 export const allStaves = (song) => song.parts.flatMap((p) => p.staves.map((st, i) => ({ ...st, part: p, index: i })));
+export const partOfStaff = (song, sid) => song.parts.find((p) => p.staves.some((s) => s.id === sid));
 export const staffById = (song, sid) => allStaves(song).find((s) => s.id === sid);
 export const voice = (m, sid) => (m.ev[sid] ??= []);
 

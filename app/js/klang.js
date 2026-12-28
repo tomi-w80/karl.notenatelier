@@ -159,9 +159,10 @@ export function tone(ctx, dest, bank, n, when, dur) {
     }
     // Der nächste Bogen löst diesen ab
     const nx = P.shots[P.shots.indexOf(x) + 1];
-    if (nx?.turn) { const e = when + nx.at, f = S.many ? 0.36 : 0.08; g.gain.setValueAtTime(gain, e); g.gain.linearRampToValueAtTime(0, e + f); q.stop(e + f + 0.02); }
+    let over = 0;
+    if (nx?.turn) { const e = when + nx.at, f = S.many ? 0.36 : 0.08; g.gain.setValueAtTime(gain, e); g.gain.linearRampToValueAtTime(0, e + f); over = e + f + 0.02; }
     q.connect(g); g.connect(tilt); tilt.connect(out);
-    if (P.syn === 'roll') { roll(ctx, q, g, s, rate, gain, t0, dur, n.i || 0, src); } else { q.start(t0, s.pad + cut * rate); }
+    if (P.syn === 'roll') { roll(ctx, q, g, s, rate, gain, t0, dur, n.i || 0, src); } else { q.start(t0, s.pad + cut * rate); if (over) q.stop(over); }
     src.push(q); nodes.push(g, tilt);
     long = Math.max(long, x.one ? (x.at || 0) + (s.buf.duration - s.pad) / rate : Infinity);
   }

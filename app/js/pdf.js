@@ -74,7 +74,7 @@ export function songPdf(song, only = null) {
           c += `${n(X(x1))} ${n(Y(y1))} m ${n(X(a))} ${n(Y(b))} ${n(X(e))} ${n(Y(f))} ${n(X(x2))} ${n(Y(y2))} c ${n(X(e))} ${n(Y(f - s * t))} ${n(X(a))} ${n(Y(b - s * t))} ${n(X(x1))} ${n(Y(y1))} c f\n`;
           break;
         }
-        case 't': text(d[1], X(d[2]), y + d[3] * sp, d[4] * sp * (d[6] === 'ly' || d[6] === 'bold' ? 1 : 1.25), d[6] === 'bold' ? 'F2' : 'F1', d[5]); break;
+        case 't': text(d[1], X(d[2]), y + d[3] * sp, d[4] * sp * (['ly', 'bold', 'it'].includes(d[6]) ? 1 : 1.25), d[6] === 'bold' ? 'F2' : d[6] === 'it' ? 'F3' : 'F1', d[5]); break;
       }
     };
     S.still.forEach(draw);
@@ -88,13 +88,14 @@ export function songPdf(song, only = null) {
   const obj = [];
   const font = (f) => `<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`;
   obj[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-  obj[2] = `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${6 + i * 2} 0 R`).join(' ')}] >>`;
+  obj[2] = `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${7 + i * 2} 0 R`).join(' ')}] >>`;
   obj[3] = font('Times-Roman');
   obj[4] = font('Times-Bold');
   obj[5] = `<< /Title (${enc(song.title)}) /Author (${enc(song.composer || '')}) /Creator (Karls Notenatelier) >>`;
+  obj[6] = font('Times-Italic');
   pages.forEach((p, i) => {
-    obj[6 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`;
-    obj[7 + i * 2] = `<< /Length ${p.length} >>\nstream\n${p}endstream`;
+    obj[7 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 6 0 R >> >> /Contents ${8 + i * 2} 0 R >>`;
+    obj[8 + i * 2] = `<< /Length ${p.length} >>\nstream\n${p}endstream`;
   });
   let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
   const off = [];

@@ -270,8 +270,9 @@ export class Player {
   }
 }
 
-// ---------- WAV ----------
-export async function songWav(song, progress = () => {}) {
+// ---------- Audiodateien ----------
+// Das ganze Lied berechnen, schneller als in Echtzeit
+async function renderSong(song, progress) {
   const C = compile(song);
   await loadFor(song, C);
   const choral = choir.state === 'an' ? phrases(song, C) : [], pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 1.2 + Math.min(7, ROOMS[song.room || ROOM]?.t[1] ?? 2)) * rate);
@@ -283,7 +284,23 @@ export async function songWav(song, progress = () => {}) {
   const tick = setInterval(() => progress(Math.min(0.99, choral.length ? 0.5 + ctx.currentTime / (length / rate) / 2 : ctx.currentTime / (length / rate))), 200);
   const buf = await new Promise((ok, no) => { ctx.oncomplete = (e) => ok(e.renderedBuffer); ctx.startRendering()?.catch?.(no); });
   clearInterval(tick);
-  return encodeWav(buf);
+  return buf;
+}
+export const songWav = async (song, progress = () => {}) => encodeWav(await renderSong(song, progress));
+export async function songMp3(song, progress = () => {}) {
+  const buf = await renderSong(song, (p) => progress(p * 0.85)), L = new Float32Array(buf.getChannelData(0)), R = new Float32Array(buf.getChannelData(1));
+  let peak = 0;
+  for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+  if (peak > 0.95) for (let i = 0; i < L.length; i++) { L[i] *= 0.95 / peak; R[i] *= 0.95 / peak; }
+  const w = new Worker(new URL('./mp3werk.js', import.meta.url), { type: 'module' });
+  try {
+    const parts = await new Promise((ok, no) => {
+      w.onerror = (e) => { e.preventDefault?.(); no(new Error(e.message || 'MP3')); };
+      w.onmessage = ({ data }) => { if (data.parts) ok(data.parts); else progress(0.85 + data.p * 0.15); };
+      w.postMessage({ L, R, rate: buf.sampleRate, kbps: 256, tags: { TIT2: song.title, TPE1: song.composer, TSSE: 'Karls Notenatelier' } }, [L.buffer, R.buffer]);
+    });
+    return new Blob(parts, { type: 'audio/mpeg' });
+  } finally { w.terminate(); }
 }
 function encodeWav(buf) {
   const L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length, out = new ArrayBuffer(44 + n * 4), v = new DataView(out);
