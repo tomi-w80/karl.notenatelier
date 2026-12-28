@@ -374,13 +374,67 @@ export function addSection(song, name, bars = 4, after = sections(song).length -
   insertMeasures(song, at, bars)[0].sec = { name };
   return at;
 }
-export function duplicateSection(song, i) {
-  const s = sections(song)[i], copy = song.measures.slice(s.start, s.end).map(cloneMeasure);
-  copy[0].sec = { ...copy[0].sec, name: nextName(s.name) };
-  song.measures.splice(s.end, 0, ...copy);
-  return s.end;
+// Kopiert Abschnitt i samt Noten, Liedtext und Zeichen hinter Abschnitt „after“ und liefert den ersten Takt der Kopie.
+// Lautstärke, Spieltechnik und Besetzung gelten oft schon von früher: Die Kopie und alles danach klingen wie zuvor.
+export function duplicateSection(song, i, after = i, { name, text = true } = {}) {
+  const all = sections(song), s = all[i], at = all[after].end, sids = allStaves(song).map((x) => x.id), ms = song.measures;
+  const then = sids.map((sid) => [stateAt(song, sid, s.start), stateAt(song, sid, at)]), ens = [ensembleAt(song, s.start), ensembleAt(song, at)];
+  const copy = ms.slice(s.start, s.end).map(cloneMeasure), alone = { measures: copy };
+  copy[0].sec = { ...copy[0].sec, name: name || freeName(song, s.name) };
+  // Bögen und Gabeln, die über die Grenze laufen, enden an der Grenze
+  for (const sid of sids) {
+    cutSpans(lineOf(song, sid), (x) => x.mi < at);
+    const l = lineOf(alone, sid);
+    for (const [kind, a, b] of [['hp', 'hp', 'hpe'], ['sl', 'sl', 'sle']]) {
+      const p = pairs(l, kind), from = new Set(p.map((x) => x[0])), to = new Set(p.map((x) => x[1]));
+      l.forEach((x, k) => { if (!from.has(k)) delete x.e[a]; if (!to.has(k)) delete x.e[b]; });
+    }
+    if (!text) for (const x of l) delete x.e.ly;
+  }
+  // Haltebögen über die Grenze: nur behalten, wenn danach noch derselbe Takt kommt
+  const untie = (m) => { for (const sid of sids) for (const n of m.ev[sid]?.at(-1)?.n || []) delete n.t; };
+  untie(ms[at - 1]);
+  if (after !== i) untie(copy.at(-1));
+  // Wiederholungen: Was ganz im Abschnitt liegt, wird mitkopiert, halbe Klammern fallen weg
+  const from = (l, k) => { while (k > 0 && !l[k].rs && !l[k - 1].re) k--; return k; }, re = copy.findIndex((m) => m.re), next = ms.slice(at).find((m) => m.rs || m.re);
+  if (re >= 0) {
+    if (from(ms, s.start + re) >= s.start) copy[from(copy, re)].rs = true;
+    else { delete copy[re].re; copy.forEach((m, k) => { if (k <= re || !copy.slice(re, k + 1).some((x) => x.rs)) delete m.vt; }); }
+  }
+  copy.forEach((m, k) => { if (m.rs && !copy.slice(k).some((x) => x.re)) delete m.rs; });
+  if (ms[at - 1].re && next && !next.rs) ms[at].rs = true;
+  ms.splice(at, 0, ...copy);
+  const end = at + copy.length;
+  sids.forEach((sid, k) => { keepState(song, sid, at, then[k][0]); keepState(song, sid, end, then[k][1]); });
+  [[at, ens[0]], [end, ens[1]]].forEach(([mi, want]) => {
+    if (!ms[mi] || ms[mi].ens) return;
+    const now = ensembleAt(song, mi), key = (x) => (x && x.k !== 'tutti' ? x.k + x.p : '');
+    if (key(now) !== key(want)) ms[mi].ens = want ? { k: want.k, p: [...want.p] } : { k: 'tutti', p: [] };
+  });
+  return at;
 }
-const nextName = (n) => { const m = n.match(/^(.*?)(\d+)$/); return m ? m[1] + (+m[2] + 1) : n + ' 2'; };
+function cutSpans(line, before) {
+  for (const [kind, a, b] of [['hp', 'hp', 'hpe'], ['sl', 'sl', 'sle']]) for (const [x, y] of pairs(line, kind)) if (before(line[x]) && !before(line[y])) { delete line[x].e[a]; delete line[y].e[b]; }
+}
+// Lautstärke und Spieltechnik, die am Anfang von Takt mi gelten
+function stateAt(song, sid, mi) {
+  const line = lineOf(song, sid).filter((x) => x.mi < mi);
+  return { dyn: levelAfter(line), tq: line.reduce((q, x) => x.e.tq || q, 'norm') };
+}
+// Gilt ab Takt mi etwas anderes als gewünscht, steht es an der ersten Note
+function keepState(song, sid, mi, want) {
+  const now = stateAt(song, sid, mi), first = lineOf(song, sid).find((x) => x.mi >= mi && x.e.n.length);
+  if (!first) return;
+  const early = (k) => { const m = lineOf(song, sid).find((x) => x.mi >= mi && x.e[k]); return m && (m.mi < first.mi || (m.mi === first.mi && m.t <= first.t)); };
+  if (now.dyn !== want.dyn && !early('dyn')) first.e.dyn = want.dyn;
+  if (now.tq !== want.tq && !early('tq')) first.e.tq = want.tq;
+}
+export function freeName(song, name) {
+  const used = new Set(sections(song).map((s) => s.name)), base = name.replace(/ \d+$/, '');
+  let i = +(name.match(/ (\d+)$/)?.[1] || 1) + 1;
+  while (used.has(`${base} ${i}`)) i++;
+  return `${base} ${i}`;
+}
 export function deleteSection(song, i) {
   const all = sections(song);
   if (all.length < 2) return false;
@@ -697,6 +751,7 @@ export function playOrder(song) {
 
 // ---------- Dynamik: Verlauf der Lautstärke einer Notenzeile ----------
 // Liefert Stützstellen [Zeit in der Partitur, Faktor]; dazwischen gerade Linien, gleiche Zeit = Sprung.
+const levelAfter = (line) => dynCurve(line, []).level;
 function dynCurve(line, at) {
   const pts = [], P = pairs(line, 'hp'), time = (i) => at[line[i].mi] + line[i].t, end = (i) => time(i) + evTicks(line[i].e);
   let now = 'mf';
@@ -712,7 +767,7 @@ function dynCurve(line, at) {
     pts.push([time(i), DYNAMICS[now], 1], [stop, to ? DYNAMICS[to] : DYNAMICS[now] * (up ? 1.2 : 0.7), 0]);
     if (to) now = to;
   });
-  return pts.sort((a, b) => a[0] - b[0]);
+  return Object.assign(pts.sort((a, b) => a[0] - b[0]), { level: now });
 }
 function curveAt(pts, t) {
   let a = null;

@@ -171,6 +171,41 @@ await test('Takte und Abschnitte', () => {
   M.moveSection(s, 1, 1);
   assert.equal(M.sections(s).reduce((a, x) => a + x.end - x.start, 0), s.measures.length);
 });
+await test('Abschnitt kopieren: Refrain 2 klingt wie Refrain 1, der Rest bleibt gleich', () => {
+  const song = rockSong(), idx = (s, n) => M.sections(s).findIndex((x) => x.name === n), once = (s) => { for (const m of s.measures) { delete m.rs; delete m.re; delete m.vt; } return s; };
+  // Was ein Abschnitt zu hören gibt: Töne, Längen, Lautstärke, Text. Eine Gabel im letzten Takt führt zu dem, was danach kommt.
+  const sound = (s, i) => { const x = M.sections(s)[i], C = M.compile(s), swell = Object.values(s.measures[x.end - 1].ev).some((l) => l.some((e) => e.hp)), t0 = C.at[C.order.indexOf(x.start)]; return C.notes.filter((n) => n.mi >= x.start && n.mi < x.end).map((n) => [n.t - t0, n.midi, n.dur, n.part, n.mi === x.end - 1 && swell ? 'Gabel' : +n.amp.toFixed(3), n.ly || null, n.tq || null].join('|')).sort(); };
+  for (const [name, after] of [['Refrain', null], ['Refrain', 0], ['Strophe 1 und 2', null], ['Strophe 1 und 2', 0]]) {
+    const s = once(structuredClone(song)), i = idx(s, name), before = M.sections(s).map((_, k) => sound(s, k)), a = after ?? before.length - 1, n = s.measures.length;
+    assert.ok(i >= 0, name + ' fehlt: ' + M.sections(s).map((x) => x.name));
+    const at = M.duplicateSection(s, i, a);
+    M.tidy(s);
+    assert.equal(M.sections(s)[a + 1].start, at);
+    assert.equal(M.sections(s)[a + 1].name, M.freeName(song, name));
+    assert.deepEqual(sound(s, a + 1), before[i], name + ' Kopie');
+    before.forEach((b, k) => assert.deepEqual(sound(s, k <= a ? k : k + 1), b, `Teil ${k} nach Kopie von ${name} hinter ${a}`));
+    assert.equal(s.measures.length, n + M.sections(s)[a + 1].end - at);
+    assert.equal(new Set(s.measures.map((m) => m.id)).size, s.measures.length);
+    assert.deepEqual(JSON.parse(JSON.stringify(M.validate(structuredClone(s)).measures)), JSON.parse(JSON.stringify(s.measures)));
+  }
+  // ohne Text, eigener Name, Zählung
+  const s = structuredClone(song), at = M.duplicateSection(s, idx(s, 'Refrain'), M.sections(s).length - 1, { name: 'Schluss', text: false });
+  assert.equal(s.measures[at].sec.name, 'Schluss');
+  assert.ok(!JSON.stringify(s.measures.slice(at)).includes('"ly"'));
+  assert.equal(M.freeName(song, 'Refrain 1'), 'Refrain 2');
+  assert.ok(M.compile(s).notes.length > M.compile(song).notes.length);
+});
+await test('Abschnitt kopieren: Wiederholungszeichen', () => {
+  const mk = () => { const s = M.newSong('x', { bars: 2 }); s.measures[0].sec = { name: 'A' }; for (const n of ['B', 'C']) M.addSection(s, n, 2); return s; };
+  let s = mk(); s.measures[2].rs = true; s.measures[3].re = 2; M.duplicateSection(s, 1, 2);
+  assert.deepEqual(M.playOrder(s), [0, 1, 2, 3, 2, 3, 4, 5, 6, 7, 6, 7]);
+  s = mk(); s.measures[1].re = 2; M.duplicateSection(s, 0, 2); // Wiederholung vom Anfang
+  assert.deepEqual(M.playOrder(s), [0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 6, 7]);
+  s = mk(); s.measures[3].re = 2; M.duplicateSection(s, 1, 2); // A und B zusammen wiederholt: B einzeln kopiert
+  assert.deepEqual(M.playOrder(s), [0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7]);
+  s = mk(); s.measures[1].re = 2; s.measures[3].re = 2; M.duplicateSection(s, 2, 0); // C zwischen zwei Wiederholungen
+  assert.deepEqual(M.playOrder(s), [0, 1, 0, 1, 2, 3, 4, 5, 4, 5, 6, 7]);
+});
 await test('28 Instrumente, Klavier mit zwei Händen', () => {
   assert.equal(Object.keys(M.INSTRUMENTS).length, 28);
   const s = M.newSong('x', { insts: Object.keys(M.INSTRUMENTS), bars: 2 });

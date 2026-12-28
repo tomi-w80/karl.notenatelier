@@ -1,6 +1,6 @@
 {
   "name": "karl.notenatelier",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "private": true,
   "description": "Karls Notenatelier: Musik schreiben im Browser",
   "type": "module",

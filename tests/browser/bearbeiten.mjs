@@ -24,7 +24,8 @@ const M=()=>p.evaluate(()=>[atelier.song.measures.length,atelier.layout.systems.
 let a=await M();await p.click('[data-add="1"]');let b=await M();ok(b[0]===a[0]+1,'+ Takt',b);await p.click('[data-add="4"]');let d=await M();ok(d[0]===b[0]+4&&d[1]>b[1],'+ Notenzeile',d);
 for(const n of ['Strophe 1','Refrain','Bridge','Outro']){await p.click('[data-newsec]');await p.click(`dialog [data-n="${n}"]`);await p.waitForTimeout(60)}
 d=await M();ok(d[0]===b[0]+4+16&&/Strophe 1,Refrain,Bridge,Outro/.test(d[2]),'4 Abschnitte',d);
-await p.click('[data-sec="2"]');await p.click('dialog [data-a=dup]');d=await M();ok(d[0]===b[0]+24,'Abschnitt doppelt',d);
+await p.click('[data-sec="2"]');await p.click('dialog [data-a=dup]');const wo=await p.inputValue('#cw');await p.selectOption('#cw','4');await p.click('dialog .go');ok(wo==='3','Vorschlag: vor dem Outro',wo);ok(await p.evaluate(()=>{const h=document.querySelector('[data-copy="5"]').getBoundingClientRect(),s=document.querySelector('#scroll').getBoundingClientRect();return h.top>=s.top&&h.bottom<=s.bottom}),'Kopie ist gleich zu sehen');d=await M();ok(d[0]===b[0]+24&&/Outro,Refrain 2$/.test(d[2]),'Abschnitt ans Ende kopiert',d);
+await p.click('[data-copy="2"]');await p.fill('#cn','Mitte');await p.selectOption('#cw','2');await p.click('dialog .go');d=await M();ok(/Refrain,Mitte,Bridge/.test(d[2]),'Abschnitt mit eigenem Namen dahinter kopiert',d);await p.click('#b-undo');d=await M();ok(d[0]===b[0]+24&&!/Mitte/.test(d[2]),'Kopieren rückgängig',d);
 await p.click('[data-sec="1"]');await p.click('dialog [data-a=del]');await p.click('#yes');await p.waitForTimeout(150);d=await M();ok(!/Strophe/.test(d[2]),'Abschnitt gelöscht',d);
 // Instrumente
 for(const i of ['cello','drums','trumpet','synth','organ','flute','guitar','bass']){await p.click('#mixer [data-x=add]');await p.click(`dialog [data-i=${i}]`);if(i==='organ'||i==='synth')await p.click('dialog [data-h=r]');await p.waitForTimeout(30)}
