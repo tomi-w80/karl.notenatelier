@@ -1,5 +1,5 @@
 // Klang: aufgenommene Instrumente abspielen, Wiedergabe steuern, WAV berechnen.
-import { INSTRUMENTS, choirOf, compile } from './model.js';
+import { INSTRUMENTS, capacity, choirOf, compile, tempoMap } from './model.js';
 import { Choir, LEAD, isChoir, phrases, willSing } from './chor.js';
 import { RATE } from './singen.js';
 import { SOUND, bankOf, loadBank, prepare, tone } from './klang.js';
@@ -109,7 +109,7 @@ function click(ctx, dest, when, strong) {
 
 // ---------- Wiedergabe ----------
 export class Player {
-  constructor() { this.playing = false; this.tick = 0; this.metro = false; this.loop = null; this.onend = () => {}; this.live = new Set(); this.sung = []; this.singing = []; choir.onready = () => this.joinIn(); }
+  constructor() { this.playing = false; this.tick = 0; this.metro = false; this.loop = null; this.countIn = false; this.begin = 0; this.waiting = false; this.view = (s) => s; this.onend = () => {}; this.live = new Set(); this.sung = []; this.singing = []; choir.onready = () => this.joinIn(); }
 
   // Muss aus einer Berührung heraus gerufen werden, sonst sperren Browser den Ton.
   async wake() {
@@ -123,7 +123,7 @@ export class Player {
   }
   setSong(song) {
     const pos = this.playing ? this.position() : this.tick;
-    this.song = song;
+    this.song = song = this.view(song); // der Übemodus spielt das Lied langsamer und anders gemischt
     this.C = compile(song);
     this.findPhrases();
     this.tick = Math.min(pos, this.C.total);
@@ -154,6 +154,7 @@ export class Player {
     for (const q of this.singing) {
       const x = q.v ? null : choir.get(q.p);
       if (!x) { if (!q.v && x === undefined) late.push(q.p); continue; }
+      if (this.waiting && q.when < this.begin - 0.01) continue; // mitten in der Phrase eingestiegen: erst nach dem Einzählen
       q.v = chant(this.ctx, this.mix.chan(q.part), x, q.when, q.stop) || { end: 0, fade() {}, kill() {} };
       this.live.add(q.v);
     }
@@ -170,12 +171,13 @@ export class Player {
   }
   // Alle Phrasen, die an dieser Stelle schon klingen
   enter(sec, base) { const r = this.range(), end = r ? this.C.toSec(r.b) : Infinity; for (const p of this.sung) if (p.s < sec + LEAD && p.e > sec + 0.05 && p.s < end) this.sing(p, base, base + end); }
-  mixNow(song) { this.mix?.set(song); }
+  mixNow(song) { this.song = this.view(song); this.mix?.set(this.song); }
   range() { const l = this.loop; return l && l.b <= this.C.total && l.a < l.b ? l : l ? { a: 0, b: this.C.total } : null; }
 
   // base: Zeitpunkt der Audiouhr, an dem Sekunde 0 des Liedes läge
-  anchor(tick, keep) {
-    const now = this.ctx.currentTime + (keep ? 0 : this.sung.length ? 0.3 : 0.08), done = keep ? Math.max(this.until ?? 0, now) : now;
+  anchor(tick, keep, wait = 0) {
+    const now = this.ctx.currentTime + wait + (keep ? 0 : this.sung.length ? 0.3 : 0.08), done = keep ? Math.max(this.until ?? 0, now) : now;
+    this.begin = wait ? now : 0; this.waiting = !!wait; this.entry = tick;
     this.segs = [{ from: -Infinity, base: now - this.C.toSec(tick) }];
     this.until = done;
     this.cursor = keep ? this.C.toSec(tick) + (done - now) : this.C.toSec(tick);
@@ -201,21 +203,30 @@ export class Player {
     this.starting = null;
     this.playing = true;
     this.finish = null;
-    this.anchor(tick);
+    const pre = this.countIn ? this.lead(tick) : null;
+    this.anchor(tick, false, pre ? pre.n * pre.beat : 0);
+    if (pre) for (let i = 0; i < pre.n; i++) this.live.add(click(this.ctx, this.mix.out, this.begin - (pre.n - i) * pre.beat, i % pre.bar === 0));
     if (this.sung.length) this.enter(this.C.toSec(tick), this.segs[0].base);
     this.pump();
     clearInterval(this.timer);
     this.timer = setInterval(() => this.pump(), 40);
   }
+  // Vorzählen: ein Takt, bei ganz kurzen Takten zwei
+  lead(tick) {
+    const mi = this.C.order[this.C.stepAt(tick)], m = this.song.measures[mi], bar = m.ts[0];
+    return { bar, n: bar < 3 ? bar * 2 : bar, beat: (capacity(m) / bar / 480) * (60 / tempoMap(this.song)[mi][0]) };
+  }
   position() {
     if (!this.playing || this.hold != null) return this.hold ?? this.tick;
     const t = this.ctx.currentTime;
+    if (t < this.begin) return this.entry;
     let s = this.segs[0];
     for (const x of this.segs) if (x.from <= t) s = x;
     return Math.max(0, Math.min(this.C.total, this.C.toTick(Math.max(0, t - s.base))));
   }
   pump() {
     const { ctx, C } = this, now = ctx.currentTime, ahead = document.hidden ? 1.6 : 0.22, r = this.range(), endSec = C.toSec(r ? r.b : C.total);
+    if (this.waiting && now >= this.begin - 0.03) { this.waiting = false; this.joinIn(); }
     if (this.finish) { if (now >= this.finish) { this.pause(); this.tick = 0; this.onend(); } return; }
     let base = this.segs[this.segs.length - 1].base;
     for (let guard = 0; guard < 50 && base + this.cursor < now + ahead; guard++) {

@@ -1,10 +1,11 @@
-// Dialoge rund um den Klang: Bühne und Raum, Chor, Tempowechsel, Spieltechnik.
+// Dialoge rund um den Klang: Bühne und Raum, Chor, Tonhöhe, Tempowechsel, Spieltechnik.
 // x: { song(), edit, structure, dialog, player } aus app.js
-import { CHOIRS, INSTRUMENTS, STYLES, TEMPOS, VOWELS, choirOf, find, newPart, numberNames, partHasNotes, partOfStaff, removePart, techText, tempoMap } from './model.js';
+import { CHOIRS, INSTRUMENTS, KEYS, STYLES, TEMPOS, VOWELS, choirOf, find, newPart, numberNames, partHasNotes, partOfStaff, removePart, techText, tempoMap, transpose } from './model.js';
 import { depOf, panOf } from './audio.js';
 import { canGroup, techniques } from './klang.js';
 import { familyGrid } from './cast.js';
 import { ROOM, ROOMS } from './raum.js';
+import { rangeOf } from './ueben.js';
 import { esc, instIcon, ui } from './ui.js';
 
 const chips = (list, on, key) => `<div class="chips" data-set="${key}">${list.map(([k, t]) => `<button type="button" data-v="${k}" aria-pressed="${k === on}">${t}</button>`).join('')}</div>`;
@@ -15,6 +16,28 @@ const pct = (v) => `${v} %`;
 // ---------- Raum und Bühne ----------
 // Bühne von vorn, wie vom Zuschauerplatz: unten vorn, oben hinten. Instrumente lassen sich mit Finger oder Stift verschieben.
 const spot = (p, song) => ({ x: 50 + Math.sign(panOf(p)) * Math.abs(panOf(p)) ** 0.55 * (46 - 9 * depOf(p, song)), y: 88 - depOf(p, song) * 56, k: 1.08 - 0.3 * depOf(p, song) });
+// Plätze auf der Bühne: Wen du selbst hingestellt hast, der bleibt genau dort. Alle anderen rücken im Bild so weit zur Seite,
+// dass niemand verdeckt ist (am Klang ändert das nichts). W, H: Größe der Bühne, size(k): Größe eines Schildes, beides in Pixeln
+export function seating(song, W, H, size) {
+  const out = new Map(), done = [], own = (p) => p.pan !== undefined || p.dep !== undefined;
+  const over = (x, y, s, gap) => done.reduce((sum, q) => sum + Math.max(0, (s.w + q.w) / 2 + gap - Math.abs(x - q.x)) * Math.max(0, (s.h + q.h) / 2 + gap - Math.abs(y - q.y)), 0);
+  for (const p of [...song.parts.filter(own), ...song.parts.filter((q) => !own(q))]) {
+    const at = spot(p, song), s = size(at.k), x0 = (at.x / 100) * W, y0 = (at.y / 100) * H;
+    let best = { x: x0, y: y0 };
+    if (!own(p) && over(x0, y0, s, 3) > 0) {
+      let least = Infinity;
+      for (let r = 0; r < Math.max(W, H) && least > 0; r += 6) for (let i = 0, n = Math.max(1, Math.round(r / 4)); i < n; i++) {
+        const w = (i / n) * 2 * Math.PI, x = x0 + r * Math.cos(w), y = y0 + r * Math.sin(w);
+        if (x < s.w / 2 + 2 || x > W - s.w / 2 - 2 || y < H * 0.24 || y > H - s.h / 2 - 2) continue;
+        const o = over(x, y, s, 3);
+        if (o < least) { least = o; best = { x, y }; if (!o) break; }
+      }
+    }
+    done.push({ ...s, ...best });
+    out.set(p.id, { x: (best.x / W) * 100, y: (best.y / H) * 100, k: at.k });
+  }
+  return out;
+}
 // Rückwand je Raum, 400 × 130
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
 const arch = (x, w, y, h, c) => `<path class="${c}" d="M${x} ${y + h}V${y + w / 2}A${w / 2} ${w / 2} 0 0 1 ${x + w} ${y + w / 2}V${y + h}Z"/>`;
@@ -37,7 +60,13 @@ export function stageDialog(x) {
     <div id="add" hidden></div>
     ${range('wet', 'Hall im Raum', Math.round((x.song().wet ?? 0.5) * 100), 0, 100, pct)}`;
   const pod = d.$('#podium'), box = d.$('#seats');
-  const place = () => box.querySelectorAll('.seat').forEach((b) => { const s = spot(part(b.dataset.p), x.song()); b.style.left = `${s.x}%`; b.style.top = `${s.y}%`; b.style.zIndex = Math.round(s.y); b.style.setProperty('--k', s.k); b.classList.toggle('sel', b.dataset.p === on); });
+  let seat = new Map();
+  // Beim Ziehen bleiben die anderen stehen, erst danach machen sie Platz
+  const place = (only) => {
+    const all = [...box.querySelectorAll('.seat')], big = Math.max(...all.map((b) => b.offsetWidth)), tall = Math.max(...all.map((b) => b.offsetHeight));
+    if (only) seat.set(only, spot(part(only), x.song())); else seat = seating(x.song(), pod.clientWidth, pod.clientHeight, (k) => ({ w: big * k, h: tall * k }));
+    all.forEach((b) => { const s = seat.get(b.dataset.p); b.style.left = `${s.x}%`; b.style.top = `${s.y}%`; b.style.zIndex = Math.round(s.y); b.style.setProperty('--k', s.k); b.classList.toggle('sel', b.dataset.p === on); });
+  };
   const wall = () => { const k = x.song().room || ROOM; pod.dataset.room = k; pod.querySelector('.wall').innerHTML = WALLS[k]; };
   const seats = () => { box.innerHTML = x.song().parts.map((p) => `<button type="button" class="seat" data-p="${p.id}" aria-label="${esc(p.name)}, verschieben mit den Pfeiltasten">${instIcon(p.inst)}<span>${esc(p.name)}</span></button>`).join(''); place(); };
   // Leiste unter der Bühne: was mit dem gewählten Instrument geht, sonst Neues dazustellen
@@ -74,7 +103,7 @@ export function stageDialog(x) {
   const put = (id, X, Y, key) => {
     const dep = Math.max(0, Math.min(1, (88 - Y) / 56)), off = (X - 50) / (46 - 9 * dep), pan = Math.sign(off) * Math.min(1, Math.abs(off)) ** (1 / 0.55);
     x.edit((s) => { const p = s.parts.find((q) => q.id === id); p.dep = Math.round(dep * 100) / 100; p.pan = Math.abs(pan) < 0.05 ? 0 : Math.round(pan * 100) / 100; }, { key: `platz${id}${key}`, silent: true });
-    place();
+    place(id);
   };
   let drag = null;
   pod.addEventListener('pointerdown', (e) => { const b = e.target.closest('.seat'); if (!b) return pick(null); const r = b.getBoundingClientRect(); drag = { b, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2), key: Date.now(), x: e.clientX, y: e.clientY }; b.setPointerCapture(e.pointerId); b.classList.add('move'); });
@@ -82,11 +111,47 @@ export function stageDialog(x) {
   const drop = () => { if (!drag) return; drag.b.classList.remove('move'); pick(drag.b.dataset.p); if (!x.player.playing) x.hear(part(on)); drag = null; };
   pod.addEventListener('pointerup', drop);
   pod.addEventListener('pointercancel', drop);
-  pod.addEventListener('keydown', (e) => { const b = e.target.closest('.seat'), m = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (!b) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pick(b.dataset.p); } if (!m) return; e.preventDefault(); const s = spot(part(b.dataset.p), x.song()); put(b.dataset.p, s.x + m[0], s.y + m[1], 'taste'); });
+  pod.addEventListener('keydown', (e) => { const b = e.target.closest('.seat'), m = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (!b) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return pick(b.dataset.p); } if (!m) return; e.preventDefault(); const s = seat.get(b.dataset.p); put(b.dataset.p, s.x + m[0], s.y + m[1], 'taste'); });
   wire(d, x, (s, k, v) => { if (k === 'room') s.room = v; else s.wet = v / 100; }, (k) => { if (k === 'room') { wall(); if (!x.player.playing) x.hear(x.song().parts[0]); } });
   wall(); seats(); bar();
+  const ro = new ResizeObserver(() => place());
+  ro.observe(pod);
+  d.el.addEventListener('close', () => { ro.disconnect(); x.done(); });
+}
+// ---------- Tonhöhe: das ganze Lied höher oder tiefer ----------
+const COMFORT = { soprano: [60, 81], alto: [53, 76], tenor: [47, 69], basso: [40, 64] }; // was die meisten gut singen können
+const keyName = (ks) => KEYS.find((k) => k[0] === ks)[1].split(' / ');
+export function pitchDialog(x) {
+  const start = JSON.stringify(x.song().measures), key = `tonhoehe${Date.now()}`, ks0 = x.song().measures[0].ks;
+  let n = 0;
+  const d = x.dialog('Höher oder tiefer', `<p>Das ganze Lied rutscht nach oben oder unten, alle Stimmen gemeinsam. Praktisch, wenn es zum Singen zu hoch oder zu tief ist.</p>
+    <div class="pitch"><button class="btn" type="button" data-n="-1">${ui('down')}Tiefer</button><output id="pn" aria-live="polite"></output><button class="btn" type="button" data-n="1">${ui('up')}Höher</button></div>
+    <p id="pk" class="note"></p><div id="pr"></div><div class="btns"><button class="btn go" type="button" data-n="play"></button><button class="btn" type="button" data-n="0">Wie vorher</button></div>`, { cls: 'small' });
+  const draw = () => {
+    const s = x.song(), [a0, b0] = keyName(ks0), [a, b] = keyName(s.measures[0].ks), rows = s.parts.filter((p) => COMFORT[p.inst]).map((p) => {
+      const r = rangeOf(s, p), [lo, hi] = COMFORT[p.inst], w = r && [r.lo.midi < lo && 'sehr tief', r.hi.midi > hi && 'sehr hoch'].filter(Boolean).join(' und ');
+      return r ? `<tr${w ? ' class="bad"' : ''}><th scope="row">${esc(p.name)}</th><td>${r.lo.name} bis ${r.hi.name}</td><td>${w || 'gut zu singen'}</td></tr>` : '';
+    }).join('');
+    d.$('#pn').innerHTML = `<b>${n ? `${Math.abs(n)} ${Math.abs(n) === 1 ? 'Halbton' : 'Halbtöne'} ${n > 0 ? 'höher' : 'tiefer'}` : 'Wie vorher'}</b>`;
+    d.$('#pk').textContent = n && Math.abs(n) % 12 ? `Aus ${a0} wird ${a}, aus ${b0} wird ${b}.` : `Tonart: ${a} oder ${b}.`;
+    d.$('#pr').innerHTML = rows ? `<table class="ranges">${rows}</table>` : '';
+    d.$('[data-n="-1"]').disabled = n <= -12; d.$('[data-n="1"]').disabled = n >= 12; d.$('[data-n="0"]').disabled = !n;
+    d.$('[data-n=play]').innerHTML = x.player.playing || x.player.starting ? `${ui('stop')}Anhalten` : `${ui('play')}Anhören`;
+  };
+  d.body.addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-n]')?.dataset.n;
+    if (!k) return;
+    if (k === 'play') { if (x.player.playing || x.player.starting) x.player.pause(); else { const p = x.play(); draw(); await p; } return draw(); }
+    const to = +k ? Math.max(-12, Math.min(12, n + +k)) : 0;
+    // Immer vom Anfang aus rechnen, dann stimmt die Schreibweise auch nach vielen Schritten
+    const ok = x.edit((s) => { const was = s.measures; s.measures = JSON.parse(start); if (transpose(s, to)) return 'ja'; s.measures = was; return 'nein'; }, { key });
+    if (ok === 'nein') x.toast('Weiter geht es nicht: Die Noten passen sonst nicht mehr aufs Blatt.'); else n = to;
+    draw();
+  });
+  draw();
   d.el.addEventListener('close', x.done);
 }
+
 // Gemeinsame Bedienung: Auswahlknöpfe und Regler
 function wire(d, x, set, after = () => {}) {
   d.body.querySelectorAll('input[type=range]').forEach(fill);

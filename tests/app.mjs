@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import * as U from '../app/js/ueben.js';
+import { EXAMPLES as EX6, rockSong as rock6 } from '../app/js/demo.js';
 
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../app');
 const load = (f) => import(path.join(APP, 'js', f));
@@ -449,6 +451,45 @@ await test('Handschrift Note mit Staccato', () => { const z = recognize([blob(0,
 await test('Durchstreichen', () => {
   const zig = [Array.from({ length: 26 }, (_, i) => [i % 2 ? 1.2 : -1.2, -1.5 + i * 0.2])];
   assert.equal(recognize(zig, () => true)[0].type, 'erase');
+});
+
+// ---------- Version 6: Tonhöhe, Übemodus, Bühne ----------
+await test('Höher oder tiefer: alle Beispiellieder klingen genau verschoben und lassen sich zurückdrehen', () => {
+  const midi = (s) => M.compile(s).notes.filter((x) => s.parts.find((p) => p.id === x.part).inst !== 'drums').map((x) => x.midi);
+  for (const [, , , make] of Object.values(EX6)) for (let k = -12; k <= 12; k++) {
+    const s = M.validate(make()), was = midi(s), notes = JSON.stringify(s.measures), ties = JSON.stringify(s.measures.map((m) => Object.values(m.ev).map((l) => l.map((e) => e.n.filter((x) => x.t).length))));
+    assert.ok(M.transpose(s, k) !== false);
+    assert.deepEqual(midi(s), was.map((x) => x + k));
+    assert.ok(s.measures.every((m) => Math.abs(m.ks) <= 7 && Object.values(m.ev).flat().every((e) => e.n.every((x) => Math.abs(x.a) <= 1))));
+    assert.equal(JSON.stringify(s.measures.map((m) => Object.values(m.ev).map((l) => l.map((e) => e.n.filter((x) => x.t).length)))), ties);
+    assert.deepEqual(midi(M.validate(JSON.parse(JSON.stringify(s)))), was.map((x) => x + k));
+    M.transpose(s, -k);
+    assert.deepEqual(midi(s), was);
+    assert.deepEqual(s.measures.map((m) => m.ks), JSON.parse(notes).map((m) => m.ks));
+    if (make !== rock6) assert.equal(JSON.stringify(s.measures), notes); // im Rocklied steht ein Dis, aus dem je nach Tonart ein Es wird
+  }
+});
+await test('Tonhöhe: Tonarten und Schreibweise wandern mit', () => {
+  const s = M.newSong('T', { ks: 1 }), sid = s.parts[0].staves[0].id;
+  M.voice(s.measures[0], sid).push(M.newEvent(4, 0, [{ s: 31, a: 1 }])); // Fis in G-Dur
+  M.transpose(s, 2);
+  assert.equal(s.measures[0].ks, 3);
+  assert.deepEqual(s.measures[0].ev[sid][0].n, [{ s: 32, a: 1 }]); // Gis in A-Dur
+  M.voice(s.measures[0], sid).push(M.newEvent(4, 0, [{ s: 68, a: 0 }]));
+  const was = JSON.stringify(s);
+  assert.equal(M.transpose(s, 12), false);
+  assert.equal(JSON.stringify(s), was);
+});
+await test('Übemodus: langsamer, eigene Stimme vorn, das Lied bleibt unberührt', () => {
+  const s = M.validate(rock6()), was = JSON.stringify(s), part = s.parts[1].id, v = U.practiceSong(s, { ...U.START, rate: 0.5, part });
+  assert.ok(Math.abs(M.compile(v).seconds - 2 * M.compile(s).seconds) < 0.05);
+  assert.equal(M.compile(v).total, M.compile(s).total);
+  assert.equal(v.parts[1].vol, U.START.me);
+  assert.ok(v.parts.every((p, i) => i === 1 || p.vol < s.parts[i].vol));
+  assert.equal(JSON.stringify(s), was);
+  const C = M.compile(s), t = U.firstTone(s, C, part, 0);
+  assert.equal(t[0], C.notes.filter((x) => x.part === part).sort((a, b) => a.t - b.t || a.midi - b.midi)[0].midi);
+  assert.deepEqual(U.settings({ rate: 9, me: 'x', only: 1 }), { ...U.START, rate: 1.2, only: true });
 });
 
 // ---------- Offline: Der Service Worker kennt alle Dateien ----------

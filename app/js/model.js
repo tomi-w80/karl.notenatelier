@@ -182,7 +182,7 @@ export const newEvent = (d, dot, notes = []) => ({ id: uid(), d, dot: dot ? 1 : 
 export function newSong(title = 'Neues Lied', { insts = ['piano'], bars = 8, ts = [4, 4], ks = 0, tempo = 100 } = {}) {
   const now = Date.now();
   const s = {
-    app: 'karls-notenatelier', v: 5, id: uid(), title, composer: '', tempo, created: now, modified: now,
+    app: 'karls-notenatelier', v: 6, id: uid(), title, composer: '', tempo, created: now, modified: now,
     parts: numberNames(insts.map((i) => newPart(i))),
     measures: Array.from({ length: bars }, () => newMeasure(ts, ks)),
   };
@@ -459,6 +459,30 @@ export function setKey(song, ks, from = 0) {
   }
 }
 // Taktart ab Takt „from“ ändern; vorhandene Noten werden neu auf die Takte verteilt.
+// Das ganze Lied um n Halbtöne höher oder tiefer. Tonarten wandern im Quintenzirkel mit, und jede Note behält ihren Platz in der Tonleiter,
+// damit alles so geschrieben bleibt, wie es gemeint war. Schlagzeug ändert sich nicht. false: Die Noten passen dann nicht mehr aufs Blatt.
+export function transpose(song, n) {
+  if (!n) return true;
+  const up = (((7 * n) % 12) + 12) % 12, far = (f) => Math.max(...song.measures.map((m) => Math.abs(m.ks + f)));
+  const all = [up, up - 12].sort((a, b) => far(a) - far(b) || Math.abs(a) - Math.abs(b) || (n > 0 ? b - a : a - b))[0];
+  const clefs = new Map(allStaves(song).map((s) => [s.id, s.clef])), jobs = [];
+  for (const m of song.measures) {
+    const f = m.ks + all > 7 ? all - 12 : m.ks + all < -7 ? all + 12 : all;
+    jobs.push(() => { m.ks += f; });
+    for (const [sid, l] of Object.entries(m.ev)) if (clefs.get(sid) !== 'perc') for (const e of l) for (const x of e.n) {
+      const most = Math.max(1, Math.abs(x.a));
+      let q = SHARP_ORDER.indexOf(mod7(x.s)) + 7 * x.a + f; // Platz in der Reihe F C G D A E H, Fis Cis …
+      while (Math.floor(q / 7) > most) q -= 12;
+      while (Math.floor(q / 7) < -most) q += 12;
+      const a = Math.floor(q / 7), i = SHARP_ORDER[mod7(q)], s = Math.round((stepToMidi(x.s, x.a) + n - a - PC[i]) / 12 - 1) * 7 + i;
+      if (s < 0 || s > 69) return false;
+      jobs.push(() => { x.s = s; x.a = a; });
+    }
+  }
+  jobs.forEach((j) => j());
+  for (const m of song.measures) for (const l of Object.values(m.ev)) l.forEach(sortNotes);
+  return true;
+}
 export function setTime(song, ts, from = 0) {
   const old = song.measures[from].ts.join('/');
   let end = song.measures.length;
@@ -611,7 +635,7 @@ export function validate(o) {
   const c = extra.choir;
   if (o.title === 'Lauter als der Regen' && !c?.own && c?.k === 'jugend' && c.n === 40 && c.vow === 'a' && c.br === 0.5 && c.vi === 0.5) c.k = 'klar';
   return {
-    app: 'karls-notenatelier', v: 5, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
+    app: 'karls-notenatelier', v: 6, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
     tempo: num(o.tempo, 20, 300, 100), created: num(o.created, 0, 1e14, Date.now()), modified: num(o.modified, 0, 1e14, Date.now()), ...extra, parts, measures,
   };
 }
