@@ -292,6 +292,15 @@ await test('Rocklied: volle Takte, zwei Strophen, jede Silbe hat ihre Note', () 
   for (const p of s.parts.slice(0, 4)) for (const v of [0, 1]) { assert.ok(M.sung(s, p.staves[0].id).every((e) => e.ly?.[v]), p.name); assert.match(M.textOf(s, p.staves[0].id, v), /al-le wach\.$/); }
   layout(s, { width: 90 });
 });
+await test('Karls Lied „Der Ausstieg“: Text auf jeder Silbe, eindeutige Kennungen', async () => {
+  const make = EX6.find((x) => x[0] === 'ausstieg')[3], s = await make(), seen = new Set(), sop = s.parts.find((p) => p.inst === 'soprano').staves[0].id;
+  assert.equal(s.measures.length, 37);
+  for (const m of s.measures) for (const l of Object.values(m.ev)) { assert.ok(M.used(l) <= M.capacity(m)); for (const e of l) { assert.match(e.id, /^\w{8,}$/); assert.ok(!seen.has(e.id)); seen.add(e.id); } }
+  assert.ok(M.compile(s).notes.length > 1500);
+  assert.match(M.textOf(s, sop), /Nächs-ter _ Halt: Ich! Hier steig ich aus!.*Frei!$/);
+  assert.notEqual((await make()).id, s.id);
+  layout(s, { width: 90 });
+});
 await test('Lautstärken und Gabeln', () => {
   const { s, e } = four({}, 3);
   M.setDyn(s, e[0].id, 'p');
@@ -454,9 +463,9 @@ await test('Durchstreichen', () => {
 });
 
 // ---------- Version 6: Tonhöhe, Übemodus, Bühne ----------
-await test('Höher oder tiefer: alle Beispiellieder klingen genau verschoben und lassen sich zurückdrehen', () => {
-  const midi = (s) => M.compile(s).notes.filter((x) => s.parts.find((p) => p.id === x.part).inst !== 'drums').map((x) => x.midi);
-  for (const [, , , make] of Object.values(EX6)) for (let k = -12; k <= 12; k++) {
+await test('Höher oder tiefer: alle Beispiellieder klingen genau verschoben und lassen sich zurückdrehen', async () => {
+  const midi = (s) => M.compile(s).notes.filter((x) => s.parts.find((p) => p.id === x.part).inst !== 'drums').sort((a, b) => a.t - b.t || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0) || a.midi - b.midi).map((x) => x.midi);
+  for (const make of await Promise.all(EX6.map(async ([, , , f]) => { const s = JSON.stringify(await f()); return () => JSON.parse(s); }))) for (let k = -12; k <= 12; k++) {
     const s = M.validate(make()), was = midi(s), notes = JSON.stringify(s.measures), ties = JSON.stringify(s.measures.map((m) => Object.values(m.ev).map((l) => l.map((e) => e.n.filter((x) => x.t).length))));
     assert.ok(M.transpose(s, k) !== false);
     assert.deepEqual(midi(s), was.map((x) => x + k));
