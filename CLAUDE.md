@@ -13,7 +13,7 @@ Aufbau, Befehle und Quellen stehen in `README.md`, der Server in `deploy/README.
 - Gespeicherte Lieder und Projektdateien von früher müssen sich weiter öffnen lassen (`validate` in `app/js/model.js`).
 - Nach jeder Änderung am Lied `tidy` aufrufen (macht `edit` in `app/js/app.js` schon): räumt halbe Bögen und Gabeln auf.
 - `app/js/net.js` und `app/js/net2.js` sind erzeugt. Nicht von Hand ändern, siehe „neu trainieren“ in der README.
-- `app/klang/stimme.bin` (Laute für den Chorgesang) erzeugt `tools/stimme.py`. Neues Format: Dateiname ändern, denn Klänge bleiben beim Update im Speicher.
+- `app/klang/stimme.bin` (Laute für den Chorgesang) erzeugt `tools/stimme.py`, `app/klang/chorklang.bin` (Klang des Chors dahinter) `tools/chorklang.py`. Neues Format: Dateiname ändern, denn Klänge bleiben beim Update im Speicher.
 
 ## Pull Requests mergen
 

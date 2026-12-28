@@ -28,4 +28,6 @@ const ohne=await wav();ok(ohne.rms>.01&&ohne.zisch!==mit.zisch,'WAV mit „Aah�
 await c.close();
 // Ohne Laut-Datei: Chor klingt wie bisher
 {const {c,p}=await start({ctx:{serviceWorkers:'block'}});await p.route('**/stimme.bin',r=>r.abort());await p.click('#b-more');await p.click('dialog button:has-text("Beispiel mit singendem Chor")');await p.click('#b-play');await p.waitForFunction(()=>atelier.player.playing);await p.waitForTimeout(900);const n=await p.evaluate(()=>[atelier.player.live.size,atelier.player.sung.length]);ok(n[0]>4&&n[1]===0,'Ohne Singstimme klingt der Chor auf „Aah“',n);await c.close()}
+// Nur der Chorklang fehlt: Der Text wird trotzdem gesungen
+{const {c,p}=await start({ctx:{serviceWorkers:'block'}});await p.route('**/chorklang.bin',r=>r.abort());await p.click('#b-more');await p.click('dialog button:has-text("Beispiel mit singendem Chor")');await p.click('#b-play');await p.waitForFunction(()=>atelier.player.playing&&atelier.player.hold==null);await p.waitForTimeout(1200);const n=await p.evaluate(()=>atelier.player.singing.filter(x=>x.v&&x.v.end>1).length);ok(n===4,'Ohne Chorklang wird trotzdem gesungen',n);await c.close()}
 done();

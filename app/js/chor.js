@@ -2,7 +2,7 @@
 import { INSTRUMENTS } from './model.js';
 import { sounds } from './laute.js';
 
-export const LEAD = 0.3; // so viel Vorlauf braucht eine Phrase höchstens: Mitlaute erklingen vor dem Schlag
+export const LEAD = 0.5; // so viel Vorlauf braucht eine Phrase höchstens: Einatmen und Mitlaute erklingen vor dem Schlag
 const BREATH = 0.12;
 export const isChoir = (p) => INSTRUMENTS[p.inst].bank === 'choir';
 export const hasText = (song) => song.measures.some((m) => Object.values(m.ev).some((l) => l.some((e) => e.ly)));
@@ -38,12 +38,13 @@ export function phrases(song, C) {
     for (const n of by.get(p.id)) { if (!chords.has(n.t)) chords.set(n.t, []); chords.get(n.t).push(n); }
     for (const l of chords.values()) l.sort((a, b) => b.midi - a.midi).forEach((n, i) => { (lines[i] ??= []).push(n); });
     for (const line of lines) {
-      let cur = null, last = null; // last: zuletzt gesungene Silbe, kann über mehrere Töne gehen
+      let cur = null, last = null, before = -1; // last: zuletzt gesungene Silbe, kann über mehrere Töne gehen
       const close = () => {
         if (!cur) return;
-        const s = cur[0].s, r = (x) => Math.round(x * 1000) / 1000;
+        const s = cur[0].s, end = cur[cur.length - 1].end, breath = s - before > 0.4, r = (x) => Math.round(x * 1000) / 1000;
         const notes = cur.map((n) => ({ s: r(n.s - s), e: r(n.end - s), midi: n.midi, ph: n.ph, amp: r(n.amp * (0.7 + 0.35 * n.vel)), ...(n.env ? { env: n.env.map(([t, a]) => [r(C.toSec(n.t + t) - n.s), r(a * (0.7 + 0.35 * n.vel))]) } : {}) }));
-        out.push({ part: p.id, voice: p.inst, s, e: cur[cur.length - 1].end, notes, key: p.inst + JSON.stringify(notes) });
+        out.push({ part: p.id, voice: p.inst, s, e: end, notes, breath, key: p.inst + (breath ? '~' : '') + JSON.stringify(notes) });
+        before = end;
         cur = null;
       };
       line.forEach((n, i) => {
@@ -65,23 +66,29 @@ export function phrases(song, C) {
 
 // Berechnet Phrasen im Hintergrund und merkt sich die fertigen
 export class Choir {
-  constructor() { this.done = new Map(); this.wait = new Map(); this.seconds = 0; this.state = 'aus'; this.onready = () => {}; }
+  constructor() { this.done = new Map(); this.wait = new Map(); this.seconds = 0; this.queue = []; this.crew = []; this.state = 'aus'; this.onready = () => {}; }
   // Lädt die Laute. Schlägt das fehl (erstes Mal ohne Netz), klingt der Chor wie bisher auf „Aah“.
   load() {
     return (this.loading ??= (async () => {
       const r = await fetch('klang/stimme.bin');
       if (!r.ok) throw new Error('Die Singstimme konnte nicht geladen werden.');
       const data = await r.arrayBuffer();
+      // Stimmklang des echten Chors. Fehlt er noch (Update, danach ohne Netz), singt je Stimme eine Person.
+      const throats = await fetch('klang/chorklang.bin').then((x) => (x.ok ? x.arrayBuffer() : null)).catch(() => null);
       try {
-        this.work = await new Promise((ok, no) => {
+        const hire = () => new Promise((ok, no) => {
           const w = new Worker(new URL('./chorwerk.js', import.meta.url), { type: 'module' });
           w.onerror = (e) => { e.preventDefault?.(); no(new Error('Worker')); };
-          w.onmessage = () => { w.onmessage = (e) => this.finish(e.data.id, e.data); ok(w); };
-          w.postMessage({ db: data });
+          w.onmessage = () => { w.onmessage = (e) => { w.busy = false; this.finish(e.data.id, e.data); this.next(); }; ok(w); };
+          w.postMessage({ db: data, throats });
         });
+        this.crew = [await hire()];
+        // Zwei rechnen schneller als einer, wenn das Gerät genug Kerne hat
+        if ((navigator.hardwareConcurrency || 2) >= 4) hire().then((w) => { this.crew.push(w); this.next(); }).catch(() => {});
       } catch { // sehr alte Browser: ohne Hintergrundarbeit
-        const m = await import('./singen.js'), v = new m.Voice(data);
-        this.work = { postMessage: ({ id, phrase }) => setTimeout(() => { try { this.finish(id, m.sing(v, phrase)); } catch { this.finish(id, {}); } }) };
+        const m = await import('./singen.js'), v = new m.Voice(data), t = throats && new m.Throats(throats);
+        w = { postMessage: ({ id, phrase }) => setTimeout(() => { w.busy = false; try { this.finish(id, m.sing(v, phrase, t)); } catch { this.finish(id, {}); } this.next(); }) };
+        this.crew = [w];
       }
       this.state = 'an';
     })().catch((e) => { this.loading = null; throw e; }));
@@ -91,21 +98,39 @@ export class Choir {
     this.wait.delete(key);
     if (data) {
       this.done.set(key, { data, from });
-      this.seconds += data.length / 22050;
-      for (const [k, x] of this.done) { if (this.seconds < 300 || k === key) break; this.done.delete(k); this.seconds -= x.data.length / 22050; }
+      this.seconds += data[0].length / 22050;
+      for (const [k, x] of this.done) { if (this.seconds < 300 || k === key) break; this.done.delete(k); this.seconds -= (x?.data[0].length || 0) / 22050; }
     } else this.done.set(key, null);
     w?.ok(this.done.get(key));
     this.onready(key);
   }
+  // Nächste Phrase verteilen: Was zuletzt gebraucht wurde, kommt zuerst dran
+  next() {
+    for (const w of this.crew) {
+      if (w.busy || !this.queue.length) continue;
+      const p = this.queue.shift();
+      w.busy = true;
+      w.postMessage({ id: p.key, phrase: { voice: p.voice, breath: p.breath, notes: p.notes } });
+    }
+  }
+  // Mehrere Phrasen vorziehen, die erste zuerst
+  need(list) {
+    const all = Promise.all(list.map((p) => this.request(p, true))), keys = new Set(list.map((p) => p.key)), first = this.queue.filter((p) => keys.has(p.key));
+    const at = new Map(list.map((p, i) => [p.key, i]));
+    this.queue = [...first.sort((a, b) => at.get(a.key) - at.get(b.key)), ...this.queue.filter((p) => !keys.has(p.key))];
+    this.next();
+    return all;
+  }
   get(p) { return this.done.get(p.key); }
-  request(p) {
+  request(p, later = false) {
     if (this.done.has(p.key)) { const x = this.done.get(p.key); this.done.delete(p.key); this.done.set(p.key, x); return Promise.resolve(x); }
     let w = this.wait.get(p.key);
     if (!w) {
       w = {};
       w.promise = new Promise((ok) => { w.ok = ok; });
       this.wait.set(p.key, w);
-      this.work.postMessage({ id: p.key, phrase: { voice: p.voice, notes: p.notes } });
+      this.queue.push(p);
+      if (!later) this.next();
     }
     return w.promise;
   }

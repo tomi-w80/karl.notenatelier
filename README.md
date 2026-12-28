@@ -53,6 +53,7 @@ Reine ES-Module ohne Pakete. `build.mjs` kopiert `app/` nach `dist/` und trägt 
 | `tests/` | `app.mjs` ohne Browser, `browser/` mit echtem Browser, `daten/` ein Lied aus Version 1 samt seinen Tönen |
 | `tools/training/` | Handschrifterkennung neu trainieren |
 | `tools/stimme.py` | Laute für den Gesang (`app/klang/stimme.bin`) neu erzeugen |
+| `tools/chorklang.py` | Stimmklang des Chors (`app/klang/chorklang.bin`) neu erzeugen |
 
 Die Lieder liegen nur im Browser und hängen an der Webadresse. Wechselt die Adresse, müssen alle vorher
 „Alle Lieder sichern“ benutzen und die Datei an der neuen Adresse öffnen.
@@ -90,6 +91,7 @@ Der Programmcode steht unter der GPL 3 (siehe [LICENSE](LICENSE)). Für die mitg
 - Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1 (Texte in `app/fonts/`)
 - Klavier: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt und als MP3 gespeichert)
 - Weitere Instrumente: FluidR3 GM, Frank Wen, CC BY 3.0 in der Fassung von midi-js-soundfonts (gekürzt)
+- Chorklang beim Singen: Aufnahmen „Ahh Choir“ aus FluidR3 GM, Frank Wen, MIT-Lizenz (Klangfarbe herausgerechnet)
 - Singstimme: Laute aus dem Piper-Modell `de_DE-thorsten-medium` der freien Stimme „Thorsten“ (Thorsten Müller, Dominik Kreutz), CC0
 - Handschrifterkennung: selbst trainiert mit dem Datensatz HOMUS (J. Calvo-Zaragoza, J. Oncina, 2014) und, für die
   Lautstärken, mit Handschrift-Schriften von Google Fonts (SIL Open Font License und Apache-Lizenz).
