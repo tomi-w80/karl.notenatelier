@@ -217,7 +217,7 @@ function sound(ctx, mix, C, inst, n, when) {
 // Eine gesungene Phrase abspielen. when: Zeitpunkt des ersten Tons, auch schon vorbei (dann mitten hinein)
 const SING_GAIN = 1.2;
 function chant(ctx, dest, x, when, stop = Infinity) {
-  if (!x.buf || x.ctx !== ctx) { x.buf = ctx.createBuffer(1, x.data.length, 22050); x.buf.getChannelData(0).set(x.data); x.ctx = ctx; }
+  if (!x.buf || x.ctx !== ctx) { x.buf = ctx.createBuffer(2, x.data[0].length, 22050); x.data.forEach((d, i) => x.buf.getChannelData(i).set(d)); x.ctx = ctx; }
   const b = ctx.createBufferSource(), g = ctx.createGain(), start = when + x.from, now = Math.max(ctx.currentTime, 0), late = Math.max(0, now - start);
   if (late >= x.buf.duration || stop <= now) return null;
   b.buffer = x.buf; b.connect(g); g.connect(dest);
@@ -271,7 +271,7 @@ export class Player {
     this.sung = choir.state === 'an' ? phrases(this.song, this.C) : []; clearTimeout(this.early); if (this.sung.length && !this.playing) this.early = setTimeout(() => this.ahead(this.C.toSec(this.tick), 25), 700);
   }
   // Phrasen berechnen lassen, die in den nächsten Sekunden gebraucht werden
-  ahead(sec, span) { return Promise.all(this.sung.filter((p) => p.e > sec && p.s < sec + span).map((p) => choir.request(p))); }
+  ahead(sec, span) { return choir.need(this.sung.filter((p) => p.e > sec && p.s < sec + span)); }
   sing(p, base, stop) {
     if (this.singing.some((q) => q.key === p.key && q.part === p.part && Math.abs(q.when - base - p.s) < 0.02)) return;
     const q = { key: p.key, part: p.part, when: base + p.s, base, stop, p, v: null };
@@ -283,12 +283,14 @@ export class Player {
     if (!this.playing || this.hold != null) return;
     const now = this.ctx.currentTime;
     this.singing = this.singing.filter((q) => now < q.base + q.p.e + 1);
+    const late = [];
     for (const q of this.singing) {
       const x = q.v ? null : choir.get(q.p);
-      if (!x) { if (!q.v && x === undefined) choir.request(q.p); continue; }
+      if (!x) { if (!q.v && x === undefined) late.push(q.p); continue; }
       q.v = chant(this.ctx, this.mix.chan(q.part), x, q.when, q.stop) || { end: 0, fade() {}, kill() {} };
       this.live.add(q.v);
     }
+    if (late.length) choir.need(late);
   }
   // Nach einer Änderung während der Wiedergabe: Phrasen beenden, die es so nicht mehr gibt, und die neuen übernehmen
   resing() {
@@ -306,7 +308,7 @@ export class Player {
 
   // base: Zeitpunkt der Audiouhr, an dem Sekunde 0 des Liedes läge
   anchor(tick, keep) {
-    const now = this.ctx.currentTime + (keep ? 0 : this.sung.length ? LEAD : 0.08), done = keep ? Math.max(this.until ?? 0, now) : now;
+    const now = this.ctx.currentTime + (keep ? 0 : this.sung.length ? 0.3 : 0.08), done = keep ? Math.max(this.until ?? 0, now) : now;
     this.segs = [{ from: -Infinity, base: now - this.C.toSec(tick) }];
     this.until = done;
     this.cursor = keep ? this.C.toSec(tick) + (done - now) : this.C.toSec(tick);
@@ -410,7 +412,7 @@ export async function songWav(song, progress = () => {}) {
   mix.set(song, true);
   const inst = Object.fromEntries(song.parts.map((p) => [p.id, p.inst]));
   for (const n of C.notes) if (!n.sung) sound(ctx, mix, C, inst[n.part], n, n.s + pre);
-  for (const [i, p] of choral.entries()) { const x = await choir.request(p); if (x) chant(ctx, mix.chan(p.part), { ...x, buf: null }, p.s + pre); progress((i / choral.length) * 0.5); }
+  for (const [i, p] of choral.entries()) { const [x] = await choir.need(choral.slice(i, i + 4)); if (x) chant(ctx, mix.chan(p.part), { ...x, buf: null }, p.s + pre); progress((i / choral.length) * 0.5); }
   const tick = setInterval(() => progress(Math.min(0.99, choral.length ? 0.5 + ctx.currentTime / (length / rate) / 2 : ctx.currentTime / (length / rate))), 200);
   const buf = await new Promise((ok, no) => { ctx.oncomplete = (e) => ok(e.renderedBuffer); ctx.startRendering()?.catch?.(no); });
   clearInterval(tick);

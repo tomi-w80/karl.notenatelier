@@ -10,8 +10,8 @@ const M = await load('model.js');
 const Spiel = await load('spiel.js');
 const { sounds } = await load('laute.js');
 const { phrases } = await load('chor.js');
-const { Voice, sing, RATE } = await load('singen.js');
-const stimme = new Voice(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/stimme.bin'))).buffer);
+const { Voice, Throats, sing, RATE } = await load('singen.js');
+const stimme = new Voice(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/stimme.bin'))).buffer), chorklang = new Throats(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/chorklang.bin'))).buffer);
 const { birdSong, choirSong, demoSong } = await load('demo.js');
 const { layout } = await load('layout.js');
 const { songMidi } = await load('midi.js');
@@ -94,14 +94,17 @@ await test('Chor singt den Text: Phrasen, Strophen, geliehener Text, Aah', () =>
 });
 await test('Gesungene Töne: richtige Höhe, gleichmäßig laut', () => {
   for (const [v, midi, ph] of [['soprano', 72, 'lA'], ['soprano', 77, 'lI'], ['alto', 65, 'mO'], ['tenor', 57, 'zU'], ['basso', 45, 'naXt'], ['tenor', 60, ''], ['basso', 50, 'pst']]) {
-    const r = sing(stimme, { voice: v, notes: [{ s: 0, e: 1.2, midi, ph, amp: 1 }] }, true), a = Math.round((0.2 - r.from) * RATE), d = r.data.subarray(a, a + 2048);
-    assert.ok(r.data.every(Number.isFinite), 'nur Zahlen');
+    for (const chor of [null, chorklang]) for (const breath of [false, true]) {
+    const r = sing(stimme, { voice: v, breath, notes: [{ s: 0, e: 1.2, midi, ph, amp: 1 }] }, chor), a = Math.round((0.2 - r.from) * RATE), d = r.data[0].subarray(a, a + 2048);
+    assert.ok(r.data.length === 2 && r.data.every((x) => x.every(Number.isFinite)), 'nur Zahlen');
+    assert.ok(r.from >= -0.5, `Vorlauf ${r.from}`);
     const rms = Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length);
     assert.ok(rms > 0.02 && rms < 0.1, `${v} ${ph}: Pegel ${rms.toFixed(3)}`);
     const T = RATE / (440 * 2 ** ((midi - 69) / 12)), corr = (k) => { let x = 0; for (let i = 0; i < 1500; i++) x += d[i] * d[i + k]; return x; };
     let best = 0, at = 0;
     for (let k = Math.round(T * 0.7); k < T * 1.4; k++) if (corr(k) > best) { best = corr(k); at = k; }
     assert.ok(Math.abs(at - T) < T * 0.04 + 1, `${v} ${ph}: Höhe ${at} statt ${T.toFixed(1)}`);
+    }
   }
 });
 await test('Pausen und Akkorde', () => {
@@ -338,7 +341,7 @@ await test('Service Worker listet alle Dateien', () => {
   const core = Function(`return ${get('CORE')}`)(), sounds = Object.entries(Function(`return ${get('SOUNDS')}`)()).flatMap(([i, l]) => l.split(' ').map((x) => `klang/${i}_${x}.mp3`));
   for (const f of [...core, ...sounds]) assert.ok(fs.existsSync(path.join(APP, f)), `${f} fehlt`);
   for (const f of fs.readdirSync(path.join(APP, 'js'))) assert.ok(core.includes(`js/${f}`), `js/${f} steht nicht in sw.js`);
-  for (const f of fs.readdirSync(path.join(APP, 'klang'))) if (f.endsWith('.mp3')) assert.ok(sounds.includes(`klang/${f}`), `klang/${f} steht nicht in sw.js`);
+  for (const f of fs.readdirSync(path.join(APP, 'klang'))) assert.ok(f.endsWith('.mp3') ? sounds.includes(`klang/${f}`) : src.includes(`'klang/${f}'`), `klang/${f} steht nicht in sw.js`);
 });
 await test('Seite ohne Inline-Skripte und fremde Server', () => {
   const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');

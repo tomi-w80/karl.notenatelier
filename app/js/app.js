@@ -25,7 +25,7 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '4.2';
+const VERSION = '4.3';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
@@ -1541,7 +1541,7 @@ function moreMenu() {
     { icon: 'lyric', text: 'Beispiel mit singendem Chor öffnen', run: () => openSong(birdSong(), { fresh: true }) },
     { icon: 'cast', text: 'Beispiel für Chor und Orchester öffnen', run: () => openSong(choirSong(), { fresh: true }) },
     { icon: 'section', text: 'Das ist neu', run: news },
-    { icon: 'file', text: 'Quellen und Lizenzen', run: () => dialog('Quellen und Lizenzen', `<div class="credits"><p>Karls Notenatelier von Karl Warnecke, Version ${VERSION}. Alle Lieder bleiben auf deinem Gerät, nichts davon wird übertragen.</p><ul><li>Notenzeichen: Bravura von Steinberg, SIL Open Font License 1.1</li><li>Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0, gekürzt</li><li>Weitere Instrumente: FluidR3 GM von Frank Wen, CC BY 3.0, gekürzt</li><li>Singstimme des Chors: berechnet aus Lauten der freien Stimme „Thorsten“ von Thorsten Müller und Dominik Kreutz, CC0</li><li>Lied „Alle Vögel sind schon da“: Volksweise, Text von Hoffmann von Fallersleben, gemeinfrei</li><li>Handschrifterkennung: eigenes neuronales Netz, trainiert mit dem HOMUS-Datensatz von J. Calvo-Zaragoza und J. Oncina (2014), für die Lautstärkezeichen zusätzlich mit freien Handschrift-Schriften von Google Fonts</li><li>Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1</li></ul><p><a href="https://apps.karl-warnecke.de/impressum">Impressum</a> und <a href="https://apps.karl-warnecke.de/datenschutz">Datenschutz</a></p></div>`) },
+    { icon: 'file', text: 'Quellen und Lizenzen', run: () => dialog('Quellen und Lizenzen', `<div class="credits"><p>Karls Notenatelier von Karl Warnecke, Version ${VERSION}. Alle Lieder bleiben auf deinem Gerät, nichts davon wird übertragen.</p><ul><li>Notenzeichen: Bravura von Steinberg, SIL Open Font License 1.1</li><li>Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0, gekürzt</li><li>Weitere Instrumente: FluidR3 GM von Frank Wen, CC BY 3.0, gekürzt</li><li>Singstimme des Chors: berechnet aus Lauten der freien Stimme „Thorsten“ von Thorsten Müller und Dominik Kreutz, CC0. Dahinter der Klang des „Ahh Choir“ aus FluidR3 GM von Frank Wen, MIT-Lizenz, bearbeitet</li><li>Lied „Alle Vögel sind schon da“: Volksweise, Text von Hoffmann von Fallersleben, gemeinfrei</li><li>Handschrifterkennung: eigenes neuronales Netz, trainiert mit dem HOMUS-Datensatz von J. Calvo-Zaragoza und J. Oncina (2014), für die Lautstärkezeichen zusätzlich mit freien Handschrift-Schriften von Google Fonts</li><li>Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1</li></ul><p><a href="https://apps.karl-warnecke.de/impressum">Impressum</a> und <a href="https://apps.karl-warnecke.de/datenschutz">Datenschutz</a></p></div>`) },
   ]);
 }
 function help() {
@@ -1554,7 +1554,7 @@ function help() {
 }
 
 function news() {
-  dialog('Neu in Version 4.2', '<p>Deine Lieder sind alle noch da.</p><ul><li>Klaviatur schreibt, wie du spielst: kurz gedrückt gibt kurze Noten, lang gedrückt lange, zwei Tasten zusammen zwei Töne</li><li>Sopran, Alt, Tenor und Bass singen den Liedtext. Probiere es unter „Hilfe und mehr“ mit „Beispiel mit singendem Chor öffnen“.</li></ul><h3>Seit Version 4</h3><ul><li>Orchester mit 28 Instrumenten, dazu Chor mit Sopran, Alt, Tenor und Bass</li><li>Lautstärken, Crescendo, Staccato, Akzent, Fermate, Bögen und Wiederholungen, die man auch hört</li><li>Solo, Duett, Trio, Quartett und Tutti</li><li>Liedtext direkt unter den Noten</li><li>Stereo-Position und Hall für jedes Instrument</li><li>Dirigentenmodus mit mitlaufender Partitur</li><li>Die Handschrift versteht jetzt auch Lautstärken, Gabeln, Bögen und mehr</li></ul>', { cls: 'small' });
+  dialog('Neu in Version 4.3', '<p>Deine Lieder sind alle noch da.</p><ul><li>Der Chor klingt viel natürlicher: Hinter dem Text singt jetzt der Klang eines echten Chors, mit Atmen, weichen Übergängen und Stereo</li></ul><h3>Seit Version 4.2</h3><ul><li>Klaviatur schreibt, wie du spielst: kurz gedrückt gibt kurze Noten, lang gedrückt lange, zwei Tasten zusammen zwei Töne</li><li>Sopran, Alt, Tenor und Bass singen den Liedtext. Probiere es unter „Hilfe und mehr“ mit „Beispiel mit singendem Chor öffnen“.</li></ul><h3>Seit Version 4</h3><ul><li>Orchester mit 28 Instrumenten, dazu Chor mit Sopran, Alt, Tenor und Bass</li><li>Lautstärken, Crescendo, Staccato, Akzent, Fermate, Bögen und Wiederholungen, die man auch hört</li><li>Solo, Duett, Trio, Quartett und Tutti</li><li>Liedtext direkt unter den Noten</li><li>Stereo-Position und Hall für jedes Instrument</li><li>Dirigentenmodus mit mitlaufender Partitur</li><li>Die Handschrift versteht jetzt auch Lautstärken, Gabeln, Bögen und mehr</li></ul>', { cls: 'small' });
 }
 
 // ================= Tastatur =================

@@ -31,7 +31,7 @@ const SOUNDS = {
   xylophone: 'F4 Bb4 Eb5 Ab5 Db6 Gb6 B6 E7 A7 C8',
   choir: 'E2 Ab2 C3 E3 Ab3 C4 E4 Ab4 C5 E5 Ab5 C6',
 };
-const SOUND_FILES = ['klang/stimme.bin', ...Object.entries(SOUNDS).flatMap(([i, l]) => l.split(' ').map((n) => `klang/${i}_${n}.mp3`))];
+const SOUND_FILES = ['klang/stimme.bin', 'klang/chorklang.bin', ...Object.entries(SOUNDS).flatMap(([i, l]) => l.split(' ').map((n) => `klang/${i}_${n}.mp3`))];
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
