@@ -481,7 +481,7 @@ export function validate(o) {
   const str = (v, def, n = 200) => (typeof v === 'string' ? v.slice(0, n) : def);
   const id = (v) => (/^[\w-]{1,40}$/.test(v) ? v : uid());
   const parts = o.parts.filter((p) => INSTRUMENTS[p?.inst]).map((p) => ({
-    id: id(p.id), inst: p.inst, name: str(p.name, INSTRUMENTS[p.inst].name, 60), vol: num(p.vol, 0, 1, 0.8), mute: !!p.mute, solo: !!p.solo,
+    id: id(p.id), inst: p.inst, name: str(p.name, INSTRUMENTS[p.inst].name, 60), vol: num(p.vol, 0, 1, 0.8), mute: !!p.mute, solo: !!p.solo, ...(p.sing === false ? { sing: false } : {}),
     ...(Number.isFinite(p.pan) ? { pan: num(p.pan, -1, 1, 0) } : {}), ...(Number.isFinite(p.rev) ? { rev: num(p.rev, 0, 1, 0.2) } : {}),
     staves: (Array.isArray(p.staves) ? p.staves : []).filter((s) => CLEFS[s?.clef]).slice(0, 2).map((s) => ({ id: id(s.id), clef: s.clef })),
   })).filter((p) => p.staves.length);
@@ -743,8 +743,9 @@ export function compile(song) {
   for (const st of allStaves(song)) {
     const curve = curves[st.id], slur = slurs[st.id];
     let open = [];
+    const passes = song.measures.map(() => 0);
     order.forEach((mi, k) => {
-      const m = song.measures[mi];
+      const m = song.measures[mi], pass = passes[mi]++;
       if (quiet[mi] && !quiet[mi].has(st.part.id)) { open = []; return; }
       let p = at[k];
       for (const e of m.ev[st.id] || []) {
@@ -756,6 +757,7 @@ export function compile(song) {
           if (o) o.dur += ticks;
           else {
             notes.push(o = { t: p, dur: ticks, midi, part: st.part.id, vel: inBar === 0 ? 0.92 : inBar % 480 === 0 ? 0.84 : 0.76, amp: curve.length ? curveAt(curve, score) : 1, score });
+            if (e.ly) Object.assign(o, { ly: e.ly, sid: st.id, mi, pass });
             if (has(e, 'ac')) { o.amp *= 1.45; o.vel = Math.min(1, o.vel + 0.08); }
             if (has(e, 'st')) o.gate = 0.45;
           }

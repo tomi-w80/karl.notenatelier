@@ -1,5 +1,6 @@
 // Klang: aufgenommene Instrumente abspielen, Wiedergabe steuern, WAV berechnen.
 import { INSTRUMENTS, compile } from './model.js';
+import { Choir, LEAD, phrases, willSing } from './chor.js';
 
 const NOTES = {
   piano: 'A0 C1 Ds1 Fs1 A1 C2 Ds2 Fs2 A2 C3 Ds3 Fs3 A3 C4 Ds4 Fs4 A4 C5 Ds5 Fs5 A5 C6 Ds6 Fs6 A6 C7 Ds7 Fs7 A7 C8',
@@ -67,7 +68,8 @@ export function loadInstrument(inst) {
     return list;
   })().catch((e) => { delete banks[inst]; throw e; }));
 }
-export const loadFor = (song) => Promise.all([...new Set(song.parts.map((p) => p.inst))].map(loadInstrument));
+export const choir = new Choir();
+export const loadFor = (song) => Promise.all([...[...new Set(song.parts.map((p) => p.inst))].map(loadInstrument), willSing(song) ? choir.load().catch((e) => console.warn(e)) : null]);
 
 function prepare(inst, midi, buf) {
   const d = buf.getChannelData(0), sr = buf.sampleRate, s = SOUND[inst];
@@ -212,6 +214,25 @@ function sound(ctx, mix, C, inst, n, when) {
   const len = n.e - n.s, dur = n.gate ? Math.max(0.07, len * n.gate) : n.leg ? len + 0.04 : len * 0.97;
   return voice(ctx, mix.chan(n.part), inst, n.midi, when, dur, n.vel, n.amp, n.env?.map(([t, a]) => [C.toSec(n.t + t) - n.s, a]));
 }
+// Eine gesungene Phrase abspielen. when: Zeitpunkt des ersten Tons, auch schon vorbei (dann mitten hinein)
+const SING_GAIN = 1.2;
+function chant(ctx, dest, x, when, stop = Infinity) {
+  if (!x.buf || x.ctx !== ctx) { x.buf = ctx.createBuffer(1, x.data.length, 22050); x.buf.getChannelData(0).set(x.data); x.ctx = ctx; }
+  const b = ctx.createBufferSource(), g = ctx.createGain(), start = when + x.from, now = Math.max(ctx.currentTime, 0), late = Math.max(0, now - start);
+  if (late >= x.buf.duration || stop <= now) return null;
+  b.buffer = x.buf; b.connect(g); g.connect(dest);
+  g.gain.setValueAtTime(late ? 0 : SING_GAIN, start + late);
+  if (late) g.gain.linearRampToValueAtTime(SING_GAIN, start + late + 0.04);
+  b.start(start + late, late);
+  b.onended = () => g.disconnect();
+  const v = {
+    end: Math.min(stop + 0.1, start + x.buf.duration),
+    fade(t) { try { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(SING_GAIN, t); g.gain.linearRampToValueAtTime(0, t + 0.08); b.stop(t + 0.1); } catch { /* schon beendet */ } },
+    kill() { try { b.stop(); } catch { /* schon beendet */ } },
+  };
+  if (stop < start + x.buf.duration) v.fade(stop);
+  return v;
+}
 function click(ctx, dest, when, strong) {
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'triangle'; o.frequency.value = strong ? 1760 : 1175;
@@ -222,7 +243,7 @@ function click(ctx, dest, when, strong) {
 
 // ---------- Wiedergabe ----------
 export class Player {
-  constructor() { this.playing = false; this.tick = 0; this.metro = false; this.loop = null; this.onend = () => {}; this.live = new Set(); }
+  constructor() { this.playing = false; this.tick = 0; this.metro = false; this.loop = null; this.onend = () => {}; this.live = new Set(); this.sung = []; this.singing = []; choir.onready = () => this.joinIn(); }
 
   // Muss aus einer Berührung heraus gerufen werden, sonst sperren Browser den Ton.
   async wake() {
@@ -238,36 +259,87 @@ export class Player {
     const pos = this.playing ? this.position() : this.tick;
     this.song = song;
     this.C = compile(song);
+    this.findPhrases();
     this.tick = Math.min(pos, this.C.total);
     this.mix?.set(song);
-    if (this.playing) this.anchor(this.tick, true);
+    if (this.hold != null) this.hold = this.tick;
+    else if (this.playing) { this.anchor(this.tick, true); this.resing(); }
   }
+  // ---- Chor mit Liedtext ----
+  findPhrases() {
+    if (choir.state !== 'an' && willSing(this.song)) choir.load().then(() => this.findPhrases()).catch(() => {});
+    this.sung = choir.state === 'an' ? phrases(this.song, this.C) : []; clearTimeout(this.early); if (this.sung.length && !this.playing) this.early = setTimeout(() => this.ahead(this.C.toSec(this.tick), 25), 700);
+  }
+  // Phrasen berechnen lassen, die in den nächsten Sekunden gebraucht werden
+  ahead(sec, span) { return Promise.all(this.sung.filter((p) => p.e > sec && p.s < sec + span).map((p) => choir.request(p))); }
+  sing(p, base, stop) {
+    if (this.singing.some((q) => q.key === p.key && q.part === p.part && Math.abs(q.when - base - p.s) < 0.02)) return;
+    const q = { key: p.key, part: p.part, when: base + p.s, base, stop, p, v: null };
+    this.singing.push(q);
+    this.joinIn();
+  }
+  // Fertig berechnete Phrasen starten. Wird eine erst während des Singens fertig, steigt sie mitten hinein ein.
+  joinIn() {
+    if (!this.playing || this.hold != null) return;
+    const now = this.ctx.currentTime;
+    this.singing = this.singing.filter((q) => now < q.base + q.p.e + 1);
+    for (const q of this.singing) {
+      const x = q.v ? null : choir.get(q.p);
+      if (!x) { if (!q.v && x === undefined) choir.request(q.p); continue; }
+      q.v = chant(this.ctx, this.mix.chan(q.part), x, q.when, q.stop) || { end: 0, fade() {}, kill() {} };
+      this.live.add(q.v);
+    }
+  }
+  // Nach einer Änderung während der Wiedergabe: Phrasen beenden, die es so nicht mehr gibt, und die neuen übernehmen
+  resing() {
+    const { base } = this.segs[0], now = this.ctx.currentTime, keep = [];
+    for (const q of this.singing) {
+      if (this.sung.some((p) => p.key === q.key && p.part === q.part && Math.abs(base + p.s - q.when) < 0.05)) { q.base = q.when - q.p.s; keep.push(q); } else q.v?.fade(now);
+    }
+    this.singing = keep;
+    this.enter(now - base, base);
+  }
+  // Alle Phrasen, die an dieser Stelle schon klingen
+  enter(sec, base) { const r = this.range(), end = r ? this.C.toSec(r.b) : Infinity; for (const p of this.sung) if (p.s < sec + LEAD && p.e > sec + 0.05 && p.s < end) this.sing(p, base, base + end); }
   mixNow(song) { this.mix?.set(song); }
   range() { const l = this.loop; return l && l.b <= this.C.total && l.a < l.b ? l : l ? { a: 0, b: this.C.total } : null; }
 
   // base: Zeitpunkt der Audiouhr, an dem Sekunde 0 des Liedes läge
   anchor(tick, keep) {
-    const now = this.ctx.currentTime + (keep ? 0 : 0.08), done = keep ? Math.max(this.until ?? 0, now) : now;
+    const now = this.ctx.currentTime + (keep ? 0 : this.sung.length ? LEAD : 0.08), done = keep ? Math.max(this.until ?? 0, now) : now;
     this.segs = [{ from: -Infinity, base: now - this.C.toSec(tick) }];
     this.until = done;
     this.cursor = keep ? this.C.toSec(tick) + (done - now) : this.C.toSec(tick);
   }
   async play(tick = this.tick) {
+    const mark = this.starting = {}; // Pause oder ein neuer Start bricht das Warten ab
     await this.wake();
+    if (this.starting !== mark) return;
     const r = this.range();
     if (r && (tick < r.a || tick >= r.b)) tick = r.a;
     if (tick >= this.C.total - 1) tick = r ? r.a : 0;
     this.stopVoices();
     this.mix.set(this.song, true);
+    if (choir.state === 'an' && !this.sung.length) this.findPhrases();
+    clearTimeout(this.early);
+    if (this.sung.length) { // auf den Anfang kurz warten, der Rest wird unterwegs fertig
+      clearInterval(this.timer);
+      this.hold = this.tick = tick;
+      await Promise.race([this.ahead(this.C.toSec(tick), 2.5), new Promise((ok) => { setTimeout(ok, 4000); })]);
+      if (this.starting !== mark) return;
+      this.hold = null;
+    }
+    this.starting = null;
     this.playing = true;
     this.finish = null;
     this.anchor(tick);
+    if (this.sung.length) this.enter(this.C.toSec(tick), this.segs[0].base);
     this.pump();
     clearInterval(this.timer);
     this.timer = setInterval(() => this.pump(), 40);
   }
   position() {
-    if (!this.playing) return this.tick;
+    if (!this.playing || this.hold != null) return this.hold ?? this.tick;
     const t = this.ctx.currentTime;
     let s = this.segs[0];
     for (const x of this.segs) if (x.from <= t) s = x;
@@ -289,7 +361,9 @@ export class Player {
       this.segs.push({ from: base + a, base });
       if (this.segs.length > 6) this.segs.splice(1, 1);
       this.cursor = a;
+      this.enter(a, base);
     }
+    if (this.sung.length && !(this.beatNo = ((this.beatNo || 0) + 1) % 12)) { const s = now - base; this.ahead(s, 20); if (r && s > endSec - 8) this.ahead(C.toSec(r.a), 8); }
     for (const v of this.live) if (v.end < now) this.live.delete(v);
   }
   schedule(a, b, base) {
@@ -298,15 +372,20 @@ export class Player {
     let i = 0, z = C.notes.length;
     while (i < z) { const m = (i + z) >> 1; if (C.notes[m].s < a - 1e-6) i = m + 1; else z = m; }
     for (; i < C.notes.length && C.notes[i].s < b - 1e-6; i++) {
-      const n = C.notes[i], v = sound(ctx, mix, C, inst[n.part], n, Math.max(ctx.currentTime, base + n.s));
+      const n = C.notes[i];
+      if (n.sung) continue;
+      const v = sound(ctx, mix, C, inst[n.part], n, Math.max(ctx.currentTime, base + n.s));
       if (v) this.live.add(v);
     }
+    const stop = this.range() ? base + C.toSec(this.range().b) : Infinity;
+    for (const p of this.sung) if (p.s - LEAD >= a - 1e-6 && p.s - LEAD < b - 1e-6 && base + p.s < stop) this.sing(p, base, stop);
     if (this.metro) for (const x of C.beats) { const s = C.toSec(x.t); if (s >= a - 1e-6 && s < b - 1e-6) this.live.add(click(ctx, mix.out, base + s, x.strong)); }
   }
-  stopVoices() { for (const v of this.live) v.kill(); this.live.clear(); }
+  stopVoices() { for (const v of this.live) v.kill(); this.live.clear(); this.singing = []; }
   pause() {
+    if (this.playing) this.tick = this.position();
+    this.starting = this.hold = null;
     if (!this.playing) return;
-    this.tick = this.position();
     this.playing = false;
     clearInterval(this.timer);
     this.stopVoices();
@@ -326,12 +405,13 @@ export class Player {
 // ---------- WAV ----------
 export async function songWav(song, progress = () => {}) {
   await loadFor(song);
-  const C = compile(song), rate = 44100, length = Math.ceil((C.seconds + 2.2) * rate);
+  const C = compile(song), choral = choir.state === 'an' ? phrases(song, C) : [], pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 2.2) * rate);
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, length, rate), mix = mixer(ctx);
   mix.set(song, true);
   const inst = Object.fromEntries(song.parts.map((p) => [p.id, p.inst]));
-  for (const n of C.notes) sound(ctx, mix, C, inst[n.part], n, n.s + 0.05);
-  const tick = setInterval(() => progress(Math.min(0.99, ctx.currentTime / (length / rate))), 200);
+  for (const n of C.notes) if (!n.sung) sound(ctx, mix, C, inst[n.part], n, n.s + pre);
+  for (const [i, p] of choral.entries()) { const x = await choir.request(p); if (x) chant(ctx, mix.chan(p.part), { ...x, buf: null }, p.s + pre); progress((i / choral.length) * 0.5); }
+  const tick = setInterval(() => progress(Math.min(0.99, choral.length ? 0.5 + ctx.currentTime / (length / rate) / 2 : ctx.currentTime / (length / rate))), 200);
   const buf = await new Promise((ok, no) => { ctx.oncomplete = (e) => ok(e.renderedBuffer); ctx.startRendering()?.catch?.(no); });
   clearInterval(tick);
   return encodeWav(buf);

@@ -10,7 +10,9 @@ import { Desk } from './conduct.js';
 import { hasNet, loadNet, loadSigns } from './ink.js';
 import { learn, loadOwn, recognize } from './recognize.js';
 import { Keys } from './keys.js';
-import { choirSong, demoSong } from './demo.js';
+import * as Spiel from './spiel.js';
+import { hasText, isChoir } from './chor.js';
+import { birdSong, choirSong, demoSong } from './demo.js';
 import { songPdf } from './pdf.js';
 import { songMidi } from './midi.js';
 
@@ -23,7 +25,7 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '4.1';
+const VERSION = '4.2';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
@@ -948,6 +950,7 @@ function placeLyric() {
 function endLyric(save = true) {
   if (!lyr) return;
   if (save) commitLyric(0);
+  if (hasText(song) && !song.parts.some(isChoir) && !endLyric.told) { endLyric.told = true; toast('Damit der Text auch gesungen wird, füge bei den Instrumenten Sopran, Alt, Tenor oder Bass hinzu.', false, 6000); }
   lyr = null;
   el.lyric.hidden = true;
   el.lyric.innerHTML = '';
@@ -1081,6 +1084,7 @@ function partMenu(p) {
   const i = song.parts.indexOf(p), get = (s) => s.parts.find((q) => q.id === p.id), items = [
     { icon: 'edit', text: 'Umbenennen', run: () => ask('Stimme umbenennen', 'Name', p.name, (v) => structure((s) => { get(s).name = v; })) },
   ];
+  if (isChoir(p)) items.push({ icon: 'lyric', text: p.sing === false ? 'Liedtext singen' : 'Nur „Aah“ singen', run: () => { edit((s) => { const q = get(s); if (p.sing === false) delete q.sing; else q.sing = false; }); toast(p.sing === false ? `${p.name} singt wieder den Liedtext.` : `${p.name} singt jetzt nur „Aah“.`); } });
   if (p.inst !== 'drums') items.push({ icon: 'gear', text: 'Schlüssel wählen', run: () => clefDialog(p) });
   if (M.INSTRUMENTS[p.inst].hands) {
     if (p.staves.length < 2) items.push({ icon: 'plus', text: p.staves[0].clef.startsWith('bass') ? 'Rechte Hand ergänzen' : 'Linke Hand ergänzen', run: () => structure((s) => { const q = get(s), low = q.staves[0].clef.startsWith('bass'), st = { id: M.uid(), clef: low ? 'treble' : 'bass' }; if (low) q.staves.unshift(st); else q.staves.push(st); }) });
@@ -1205,7 +1209,9 @@ async function play(from) {
     $('#toasts').querySelectorAll('.toast:not(.bad)').forEach((t) => t.remove());
   } catch (e) { return soundFail(e); }
   failed = false;
+  const slow = setTimeout(() => { if (player.starting) toast('Der Chor holt noch Luft …'); }, 700);
   await player.play(from ?? player.tick);
+  clearTimeout(slow);
   loopFrame();
 }
 let loaded = '';
@@ -1265,16 +1271,61 @@ function setTempo(v) { edit((s) => { s.tempo = Math.max(20, Math.min(300, Math.r
 
 // ================= Klaviatur =================
 let group = null;
+// Note, die gerade „wie gespielt“ entsteht: wächst, solange die Taste gedrückt ist
+let taken = null;
+const beat = (mi) => 60000 / (M.sections(song)[M.sectionAt(song, Math.min(mi, song.measures.length - 1))]?.tempo || song.tempo);
+const takenOk = () => taken && lastKey === taken.key && cur === taken.cur;
+function take(val) {
+  const g = taken;
+  g.val = val;
+  const r = edit((s) => Spiel.enter(s, g.was, val, g.notes), { key: g.key });
+  if (!r?.ids) { clearTimeout(g.timer); return false; }
+  cur = g.cur = r.cur;
+  marks();
+  fresh(r.ids);
+  keys.live(M.DUR_NAME[val[0]] + (val[1] ? ' mit Punkt' : ''));
+  return true;
+}
+function grow() {
+  const g = taken, q = (performance.now() - g.t0) / g.beat, lim = Spiel.nextLimit(q);
+  if (lim === Infinity) return;
+  g.timer = setTimeout(() => { if (taken !== g || !takenOk() || !g.held.size) return; if (take(Spiel.valueOf(lim))) grow(); }, (lim - q) * g.beat + 4);
+}
+function playNote(sid, note, h, t) {
+  const drum = clefOf(sid) === 'perc';
+  if (takenOk() && taken.was.cur.sid === sid && t - taken.t0 <= Spiel.CHORD_MS) {
+    if (!taken.notes.some((n) => n.s === note.s && n.a === note.a)) { taken.notes = [...taken.notes.filter((n) => n.s !== note.s), note]; take(taken.val); }
+  } else {
+    endTaken(t);
+    taken = { key: `spiel${Date.now()}${Math.random()}`, was: Spiel.remember(song, cur), notes: [note], t0: t, beat: beat(cur.mi), held: new Set(), drum };
+    if (!take(drum ? [8, 0] : [16, 0])) { taken = null; return; }
+    if (!drum) grow();
+  }
+  taken.held.add(h);
+  h.g = taken;
+}
+// Der nächste Ton kommt: jetzt steht der Rhythmus fest
+function endTaken(t) {
+  const g = taken;
+  if (!g) return;
+  clearTimeout(g.timer);
+  if (takenOk() && t !== undefined) {
+    const gap = (t - g.t0) / g.beat, val = Spiel.settle(gap, Math.min(gap, ((g.off ?? t) - g.t0) / g.beat), g.drum);
+    if (String(val) !== String(g.val)) take(val);
+  }
+  taken = null;
+}
 const keys = new Keys($('#keys'), {
-  state: () => { const p = partOf(actPart) || song.parts[0], i = p.staves.findIndex((s) => s.id === actPart); return { drum: p.inst === 'drums', d: tool.d, target: `${p.name}${p.staves.length > 1 ? (i ? ', linke Hand' : ', rechte Hand') : ''}` }; },
-  down(midi, rec) {
+  state: () => { const p = partOf(actPart) || song.parts[0], i = p.staves.findIndex((s) => s.id === actPart); return { drum: p.inst === 'drums', d: tool.d, value: M.DUR_NAME[tool.d] + (tool.dot ? ' mit Punkt' : ''), target: `${p.name}${p.staves.length > 1 ? (i ? ', linke Hand' : ', rechte Hand') : ''}` }; },
+  down(midi, rec, t) {
     const sid = actPart, p = partOf(sid), clef = clefOf(sid), h = { v: null, up: false };
     player.note(p, midi, Infinity).then((v) => { h.v = v; if (h.up) v?.stop(player.ctx.currentTime); }).catch(soundFail);
     if (!rec) return h;
     const note = clef === 'perc' ? { s: M.DRUMS.find((d) => d.midi === midi).step, a: 0 } : M.midiToNote(midi, clef, song.measures[Math.min(cur.mi, song.measures.length - 1)].ks);
+    if (cur.sid !== sid) cur = { mi: cur.mi, sid, idx: (song.measures[cur.mi].ev[sid] || []).length };
+    if (keys.play && !keys.chord) { sel = null; playNote(sid, note, h, t); toBar(Math.min(cur.mi, song.measures.length - 1), 'near'); return h; }
     if (group && group.sid === sid && group.ids.every((id) => M.find(song, id))) edit((s) => { group.ids.forEach((id) => { const e = M.find(s, id).e, n = { ...note }; if (e.n.some((x) => x.t)) n.t = true; M.addToChord(e, n); }); }, { key: group.key });
     else {
-      if (cur.sid !== sid) cur = { mi: cur.mi, sid, idx: (song.measures[cur.mi].ev[sid] || []).length };
       const key = 'key' + Date.now(), r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [note]), { key });
       if (r?.ids) { group = { ids: r.ids, sid, key }; cur = r.cur; }
     }
@@ -1284,11 +1335,26 @@ const keys = new Keys($('#keys'), {
     if (group) fresh(group.ids);
     return h;
   },
-  up(h, all) { h.up = true; h.v?.stop(player.ctx.currentTime); if (all && !keys.chord) group = null; },
-  chord() { group = null; },
-  rest() { group = null; const r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [])); if (r?.cur) cur = r.cur; sel = null; marks(); },
+  up(h, all, t) {
+    h.up = true;
+    h.v?.stop(player.ctx.currentTime);
+    if (all && !keys.chord) group = null;
+    const g = h.g;
+    if (!g || g !== taken) return;
+    g.held.delete(h);
+    if (g.held.size) return;
+    clearTimeout(g.timer);
+    g.off = t;
+    const val = Spiel.valueOf((t - g.t0) / g.beat);
+    if (!g.drum && takenOk() && String(val) !== String(g.val)) take(val);
+    setTimeout(() => { if (taken === g || !taken) keys.live(''); }, 900);
+  },
+  chord() { group = null; endTaken(); },
+  length(on) { group = null; endTaken(); store.pref('spiel', on); },
+  rest() { group = null; endTaken(); const r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [])); if (r?.cur) cur = r.cur; sel = null; marks(); },
   back() {
     group = null;
+    endTaken();
     let { mi, idx } = cur;
     while (idx === 0 && mi > 0) { mi--; idx = (song.measures[mi].ev[cur.sid] || []).length; }
     if (!idx) return;
@@ -1472,9 +1538,10 @@ function moreMenu() {
       if (own) d.$('#fo').onclick = () => { store.pref('own', []); loadOwn([]); d.close(); toast('Die Erkennung startet wieder von vorn.'); };
     } },
     { icon: 'songs', text: 'Beispiellied öffnen', run: () => openSong(demoSong(), { fresh: true }) },
+    { icon: 'lyric', text: 'Beispiel mit singendem Chor öffnen', run: () => openSong(birdSong(), { fresh: true }) },
     { icon: 'cast', text: 'Beispiel für Chor und Orchester öffnen', run: () => openSong(choirSong(), { fresh: true }) },
-    { icon: 'section', text: 'Neu in Version 4', run: news },
-    { icon: 'file', text: 'Quellen und Lizenzen', run: () => dialog('Quellen und Lizenzen', `<div class="credits"><p>Karls Notenatelier von Karl Warnecke, Version ${VERSION}. Alle Lieder bleiben auf deinem Gerät, nichts davon wird übertragen.</p><ul><li>Notenzeichen: Bravura von Steinberg, SIL Open Font License 1.1</li><li>Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0, gekürzt</li><li>Weitere Instrumente: FluidR3 GM von Frank Wen, CC BY 3.0, gekürzt</li><li>Handschrifterkennung: eigenes neuronales Netz, trainiert mit dem HOMUS-Datensatz von J. Calvo-Zaragoza und J. Oncina (2014), für die Lautstärkezeichen zusätzlich mit freien Handschrift-Schriften von Google Fonts</li><li>Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1</li></ul><p><a href="https://apps.karl-warnecke.de/impressum">Impressum</a> und <a href="https://apps.karl-warnecke.de/datenschutz">Datenschutz</a></p></div>`) },
+    { icon: 'section', text: 'Das ist neu', run: news },
+    { icon: 'file', text: 'Quellen und Lizenzen', run: () => dialog('Quellen und Lizenzen', `<div class="credits"><p>Karls Notenatelier von Karl Warnecke, Version ${VERSION}. Alle Lieder bleiben auf deinem Gerät, nichts davon wird übertragen.</p><ul><li>Notenzeichen: Bravura von Steinberg, SIL Open Font License 1.1</li><li>Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0, gekürzt</li><li>Weitere Instrumente: FluidR3 GM von Frank Wen, CC BY 3.0, gekürzt</li><li>Singstimme des Chors: berechnet aus Lauten der freien Stimme „Thorsten“ von Thorsten Müller und Dominik Kreutz, CC0</li><li>Lied „Alle Vögel sind schon da“: Volksweise, Text von Hoffmann von Fallersleben, gemeinfrei</li><li>Handschrifterkennung: eigenes neuronales Netz, trainiert mit dem HOMUS-Datensatz von J. Calvo-Zaragoza und J. Oncina (2014), für die Lautstärkezeichen zusätzlich mit freien Handschrift-Schriften von Google Fonts</li><li>Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1</li></ul><p><a href="https://apps.karl-warnecke.de/impressum">Impressum</a> und <a href="https://apps.karl-warnecke.de/datenschutz">Datenschutz</a></p></div>`) },
   ]);
 }
 function help() {
@@ -1482,11 +1549,12 @@ function help() {
   <h3>Noten bearbeiten</h3><p>Note antippen und nach oben, unten oder zur Seite ziehen. Die Karte unten ändert Wert, Vorzeichen und Tonhöhe. Eine gelöschte Note wird zur Pause; löschst du auch die Pause, rücken die Noten nach.</p><h3>Takte und Abschnitte</h3><p>Die Zahl über jedem Takt öffnet das Taktmenü. Mit den Plus-Schaltflächen kommen Takte, Notenzeilen und Abschnitte dazu.</p>
   <h3>Lautstärke, Bögen und andere Zeichen</h3><p>Tippe auf eine Note und dann in der Leiste „Zeichen“ auf das passende Symbol. Bei Gabeln und Bögen tippst du danach auf die letzte Note. Noch einmal antippen entfernt ein Zeichen.</p><ul><li>Lautstärken gelten für die ganze Stimme, bis eine neue kommt. Ohne Angabe klingt alles mezzoforte.</li><li>„Solo bis Tutti“ bestimmt, wer in welchen Takten spielt.</li><li>„Liedtext“ schreibt unter die Noten: Leertaste springt zur nächsten Note, ein Strich trennt Silben.</li></ul>
   <h3>Orchester und Mischpult</h3><p>In der Instrumentenliste stellt „Orchester“ die Besetzung zusammen, „Klang“ zeigt Stereo-Position und Hall. Das Auge blendet eine Stimme im Blatt aus, sie klingt aber weiter. Alle Stimmen sind so notiert, wie sie klingen, auch Klarinette, Saxofon, Trompete und Horn.</p>
+  <h3>Klaviatur</h3><p>Bei „Länge: wie gespielt“ zählt, wie lange du drückst. Beim Tempo 100 ist eine halbe Sekunde ein Viertel, zwei Sekunden eine Ganze. Bei schnellen Läufen zählt der Abstand der Töne. Drückst du zwei Tasten zusammen, wird daraus ein Zweiklang. Spielst du langsamer als das eingestellte Tempo, stelle das Tempo niedriger. Ein Tipp auf „Länge“ wechselt zum festen Notenwert aus der Werkzeugleiste.</p><h3>Chor mit Liedtext</h3><p>Füge Sopran, Alt, Tenor oder Bass hinzu, schreibe Noten und darunter den Liedtext. Bei der Wiedergabe singen die Stimmen den Text. Trenne Silben mit einem Strich, dann passt jede Silbe auf ihre Note. Eine Chorstimme ohne eigenen Text singt den der anderen mit. Im Menü der Stimme kannst du auf „Aah“ umstellen.</p>
   <h3>Dirigentenmodus</h3><p>Der Taktstock unten zeigt die ganze Partitur, wer gerade spielt und wer gleich einsetzt. Das Blatt läuft von selbst mit. Ein Tipp auf einen Takt springt dorthin.</p><h3>Tasten am Computer</h3><p>Leertaste: abspielen. 1 bis 6: Notenwert. C D E F G A H: Note eingeben. R: Pause. Pfeile: Note bewegen oder nächste wählen. Entf: löschen. Strg+Z: rückgängig.</p>`);
 }
 
 function news() {
-  dialog('Neu in Version 4', '<p>Deine Lieder sind alle noch da und klingen wie vorher. Der alte Stand liegt zusätzlich bei den Sicherungskopien.</p><ul><li>Orchester mit 28 Instrumenten, dazu Chor mit Sopran, Alt, Tenor und Bass</li><li>Lautstärken, Crescendo, Staccato, Akzent, Fermate, Bögen und Wiederholungen, die man auch hört</li><li>Solo, Duett, Trio, Quartett und Tutti</li><li>Liedtext direkt unter den Noten</li><li>Stereo-Position und Hall für jedes Instrument</li><li>Dirigentenmodus mit mitlaufender Partitur</li><li>Die Handschrift versteht jetzt auch Lautstärken, Gabeln, Bögen und mehr</li></ul>', { cls: 'small' });
+  dialog('Neu in Version 4.2', '<p>Deine Lieder sind alle noch da.</p><ul><li>Klaviatur schreibt, wie du spielst: kurz gedrückt gibt kurze Noten, lang gedrückt lange, zwei Tasten zusammen zwei Töne</li><li>Sopran, Alt, Tenor und Bass singen den Liedtext. Probiere es unter „Hilfe und mehr“ mit „Beispiel mit singendem Chor öffnen“.</li></ul><h3>Seit Version 4</h3><ul><li>Orchester mit 28 Instrumenten, dazu Chor mit Sopran, Alt, Tenor und Bass</li><li>Lautstärken, Crescendo, Staccato, Akzent, Fermate, Bögen und Wiederholungen, die man auch hört</li><li>Solo, Duett, Trio, Quartett und Tutti</li><li>Liedtext direkt unter den Noten</li><li>Stereo-Position und Hall für jedes Instrument</li><li>Dirigentenmodus mit mitlaufender Partitur</li><li>Die Handschrift versteht jetzt auch Lautstärken, Gabeln, Bögen und mehr</li></ul>', { cls: 'small' });
 }
 
 // ================= Tastatur =================
@@ -1530,7 +1598,7 @@ function wire() {
   set('#b-more', ui('help'), moreMenu);
   set('#b-mixer', ui('mixer'), () => { el.mixer.classList.toggle('shut'); if (!overlay.matches) store.pref('mixer', !el.mixer.classList.contains('shut')); render(); });
   set('#b-stop', ui('stop'), () => { player.stop(); clearOn(); showHead(); toBar(0); });
-  set('#b-play', '', () => (player.playing ? (player.pause(), clearOn(), showHead()) : play()));
+  set('#b-play', '', () => (player.playing || player.starting ? (player.pause(), clearOn(), showHead()) : play()));
   set('#b-loop', ui('loop'), () => { player.loop = player.loop ? null : { all: true }; syncLoop(); render(); buttons(); toast(player.loop ? 'Das ganze Lied wird wiederholt. Einzelne Abschnitte wiederholst du über ihrer Überschrift.' : 'Wiederholung aus.'); });
   set('#b-metro', ui('metro'), () => { player.metro = !player.metro; store.pref('metro', player.metro); buttons(); });
   set('#b-slow', ui('minus'), () => setTempo(song.tempo - 4));
@@ -1584,8 +1652,9 @@ async function start() {
   await openSong(s, { fresh: isNew });
   if (store.pref('signs')) showSigns(true);
   // Wer schon Lieder aus einer früheren Fassung hat, erfährt einmal, was neu ist
-  if (!isNew && !store.pref('version')) news();
+  if (!isNew && store.pref('version') !== VERSION) news();
   store.pref('version', VERSION);
+  keys.play = store.pref('spiel') !== false;
   if (store.pref('keys') && !small()) { keys.show(true); buttons(); }
   setTimeout(() => needNet().catch(() => {}), 1200);
   watchUpdate();
