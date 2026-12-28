@@ -29,4 +29,9 @@ ok(lauf.spielt&&lauf.min>-30,'volles Orchester spielt ohne Lücke',JSON.stringif
 // ---- Obergrenze: die leisesten gehen zuerst, der neue Ton nie ----
 ok(await S(()=>{const V=new A.Voices(),weg=[],v=(n,l,t)=>({cost:1,kind:'bow',level:l,start:t,end:t+9,now:()=>l,drop(){this.gone=true;weg.push(n)}});V.max=30;for(let i=0;i<30;i++)V.add(v(i,i===4?.01:1,0),'a',i,0);V.add(v('neu',.001,1),'a',99,1);return weg.join()==='4'}),'der leiseste Ton macht Platz');
 ok(await S(async()=>{const P=atelier.player,s=lied(['piano'],[{d:4},{d:4}]);P.setSong(s);await A.loadFor(s);const n=P.C.notes[2];n.midi=NaN;const w=console.warn;console.warn=()=>{};await P.play(0);await new Promise(r=>setTimeout(r,2600));console.warn=w;const weiter=P.position()>1440;P.stop();return weiter}),'ein kaputter Ton hält das Lied nicht an');
+// ---- Stummgeschaltete Stimmen kosten nichts und sind nach dem Einschalten wieder da ----
+const stumm=await S(async()=>{const P=atelier.player,s=lied(['flute','violin','soprano'],Array.from({length:6},()=>({d:8})),{tempo:120}),[fl,vl,so]=s.parts;vl.mute=so.mute=true;await A.loadFor(s);P.setSong(s);await new Promise(r=>setTimeout(r,900));const da=()=>[...new Set(P.voices.all.map(v=>v.part))],w=ms=>new Promise(r=>setTimeout(r,ms));
+  await P.play(0);await w(900);const o={vor:da().length,chorVor:P.singing.length};vl.mute=so.mute=false;P.mixNow(s);await w(1500);o.nach=da().length;o.chorNach=P.singing.filter(q=>q.v).length;P.stop();return o});
+ok(stumm.vor===1&&stumm.chorVor===0,'stumm heißt: wird nicht berechnet',JSON.stringify(stumm));ok(stumm.nach===2&&stumm.chorNach>0,'eingeschaltet sofort wieder dabei');
+ok(await S(async()=>{const n=await A.measure();return n>=28&&n<=110}),'Gerät eingeschätzt');
 await c.close();done();
