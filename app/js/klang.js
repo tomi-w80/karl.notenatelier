@@ -87,7 +87,8 @@ function pick(b, tech, midi, d, i = 0, other = 0) {
   return same[i % same.length][1];
 }
 // Was für eine Note gebraucht wird: { shots: [{ s, at, off, w, one }], syn }
-function plan(b, S, n, dur) {
+// lean: mit möglichst wenig Rechenarbeit, wenn sehr viele Töne zugleich klingen
+function plan(b, S, n, dur, lean = false) {
   const d = strength(n.amp), has = (t) => !!b.tech[t], i = n.i || 0, bow = S.kind === 'bow', wind = S.kind === 'wind', nv = has('nv');
   let tech = 'sus', one = S.kind === 'pluck', syn = '';
   if (n.tq === 'pizz' && has('pizz')) { tech = 'pizz'; one = true; }
@@ -99,11 +100,11 @@ function plan(b, S, n, dur) {
   if (tech === 'sus' && nv) { const gap = (t) => b.tech[t].reduce((a, s) => Math.min(a, Math.abs(s.m - n.midi)), 99); if (gap('sus') > 2.6 && gap('nv') < gap('sus') - 1) tech = 'nv'; }
   const shots = [], add = (o) => { if (o.s) shots.push(o); };
   const ends = n.env ? [n.amp, ...n.env.map((x) => x[1])].map(strength) : [d], lo = Math.min(...ends), hi = Math.max(...ends), L = b.tech[tech].layers;
-  const a = pick(b, tech, n.midi, n.env ? lo : d, i), z = n.env && L.length > 1 && !one ? pick(b, tech, n.midi, hi, i) : null;
+  const a = pick(b, tech, n.midi, n.env ? lo : d, i), z = n.env && !lean && L.length > 1 && !one ? pick(b, tech, n.midi, hi, i) : null;
   if (z && a && z.v - a.v > 0.15) { add({ s: a, lo: a.v, hi: z.v, side: 0 }); add({ s: z, lo: a.v, hi: z.v, side: 1 }); } else add({ s: n.env ? pick(b, tech, n.midi, (lo + hi) / 2, i) : a });
-  if (n.ac && has('stac') && tech !== 'stac' && !one) add({ s: pick(b, 'stac', n.midi, Math.min(1, d + 0.1), i), one: true, w: 0.6 });
+  if (n.ac && !lean && has('stac') && tech !== 'stac' && !one) add({ s: pick(b, 'stac', n.midi, Math.min(1, d + 0.1), i), one: true, w: 0.6 });
   // Kontrabässe als Gruppe: zwei Pulte aus verschiedenen Aufnahmen
-  if (n.grp && b.name === 'contrabass') add({ s: pick(b, tech, n.midi, d, i, 1), w: 0.75, late: 0.012 });
+  if (n.grp && !lean && b.name === 'contrabass') add({ s: pick(b, tech, n.midi, d, i, 1), w: 0.75, late: 0.012 });
   for (const x of shots) x.one ??= one;
   // Bogenwechsel: Ein langer Ton wird weitergestrichen, laut früher als leise
   if (bow && !one && tech !== 'trem' && shots.length && !z) {
@@ -128,12 +129,13 @@ export async function prepare(list) {
 
 // ---------- Ein Ton ----------
 // n: { midi, amp, vel, env, tq, gate, ac, leg, pre, i, vib, grp } · dur in Sekunden, Infinity: klingt bis stop()
-export function tone(ctx, dest, bank, n, when, dur) {
-  const S = SOUND[bank], vel = n.vel ?? 0.8, level = S.gain * (0.55 + 0.45 * vel * vel) * n.amp * (n.hum || 1);
+export const levelOf = (S, n) => S.gain * (0.55 + 0.45 * (n.vel ?? 0.8) ** 2) * n.amp * (n.hum || 1);
+export function tone(ctx, dest, bank, n, when, dur, lean = false) {
+  const S = SOUND[bank], level = levelOf(S, n);
   if (bank === 'synth') return synth(ctx, dest, S, n, when, dur, level);
   const b = banks[bank];
   if (!b?.tech) { loadBank(bank).catch(() => {}); return null; }
-  const P = plan(b, S, n, dur === Infinity ? 1 : dur), out = ctx.createGain(), nodes = [out], src = [], at = n.pre ? 0.07 : S.kind === 'bow' && P.tech !== 'stac' ? 0.02 + 0.05 * (1 - P.d) : S.kind === 'wind' ? 0.012 + 0.02 * (1 - P.d) : 0.002;
+  const P = plan(b, S, n, dur === Infinity ? 1 : dur, lean), out = ctx.createGain(), nodes = [out], src = [], at = n.pre ? 0.07 : S.kind === 'bow' && P.tech !== 'stac' ? 0.02 + 0.05 * (1 - P.d) : S.kind === 'wind' ? 0.012 + 0.02 * (1 - P.d) : 0.002;
   let long = 0;
   for (const x of P.shots) {
     let s = x.s;
@@ -148,22 +150,24 @@ export function tone(ctx, dest, bank, n, when, dur) {
     // Bei schnellen und gebundenen Noten fällt der langsame Anstrich weg
     const cut = x.one ? 0 : x.turn || n.pre ? s.att + 0.09 : Math.max(0, s.att - (dur < 0.4 ? 0.02 : 0.055)), gain = s.g * (x.w ?? 1), fade = x.turn ? (S.many ? 0.32 : 0.09) : at;
     // Klangfarbe: leiser gespielt heißt dunkler, lauter heißt heller, auch zwischen den Aufnahmen
-    const tilt = ctx.createBiquadFilter(), shade = (a) => S.kind === 'pipe' ? 0 : Math.max(-15, Math.min(7, (strength(a) - s.v) * (S.brass ? 26 : S.kind === 'pluck' ? 20 : 18)));
-    tilt.type = 'highshelf'; tilt.frequency.value = Math.max(1400, Math.min(6000, 440 * 2 ** ((n.midi - 69) / 12) * 3.5));
-    tilt.gain.setValueAtTime(shade(n.amp), t0);
+    const shade = (a) => S.kind === 'pipe' ? 0 : Math.max(-15, Math.min(7, (strength(a) - s.v) * (S.brass ? 26 : S.kind === 'pluck' ? 20 : 18)));
+    // Das Filter kostet mehr Rechenzeit als der Ton selbst: weglassen, wo man es kaum hört
+    const tilt = (n.env ? lean : Math.abs(shade(n.amp)) < (lean ? 4 : 0.8)) ? null : ctx.createBiquadFilter();
+    if (tilt) { tilt.type = 'highshelf'; tilt.frequency.value = Math.max(1400, Math.min(6000, 440 * 2 ** ((n.midi - 69) / 12) * 3.5));
+    tilt.gain.setValueAtTime(shade(n.amp), t0); }
     const mix = (a) => { if (x.side === undefined) return gain; const w = Math.max(0, Math.min(1, (strength(a) - x.lo) / (x.hi - x.lo))) * (Math.PI / 2); return gain * (x.side ? Math.sin(w) : Math.cos(w)); };
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(mix(n.amp), t0 + fade);
     if (n.env) {
       let pa = n.amp, pt = 0;
-      for (const [t, a] of n.env) { for (const k of [0.5, 1]) { const tt = Math.max(fade + 0.01, pt + (t - pt) * k), aa = pa + (a - pa) * k; tilt.gain.linearRampToValueAtTime(shade(aa), when + tt); if (x.side !== undefined) g.gain.linearRampToValueAtTime(mix(aa), when + tt); } pa = a; pt = t; }
+      for (const [t, a] of n.env) { for (const k of [0.5, 1]) { const tt = Math.max(fade + 0.01, pt + (t - pt) * k), aa = pa + (a - pa) * k; tilt?.gain.linearRampToValueAtTime(shade(aa), when + tt); if (x.side !== undefined) g.gain.linearRampToValueAtTime(mix(aa), when + tt); } pa = a; pt = t; }
     }
     // Der nächste Bogen löst diesen ab
     const nx = P.shots[P.shots.indexOf(x) + 1];
     let over = 0;
     if (nx?.turn) { const e = when + nx.at, f = S.many ? 0.36 : 0.08; g.gain.setValueAtTime(gain, e); g.gain.linearRampToValueAtTime(0, e + f); over = e + f + 0.02; }
-    q.connect(g); g.connect(tilt); tilt.connect(out);
+    q.connect(g); if (tilt) { g.connect(tilt); tilt.connect(out); nodes.push(tilt); } else g.connect(out);
     if (P.syn === 'roll') { roll(ctx, q, g, s, rate, gain, t0, dur, n.i || 0, src); } else { q.start(t0, s.pad + cut * rate); if (over) q.stop(over); }
-    src.push(q); nodes.push(g, tilt);
+    src.push(q); nodes.push(g);
     long = Math.max(long, x.one ? (x.at || 0) + (s.buf.duration - s.pad) / rate : Infinity);
   }
   if (!src.length) return null;
@@ -194,11 +198,16 @@ function roll(ctx, q, g, s, rate, gain, t0, dur, i, src) {
 function finish(ctx, dest, { out, tail, nodes, src, level, when, dur, S, long, at, ring }) {
   tail.connect(dest);
   const base = level;
+  let off = Infinity, fall = 1; // ab wann und wie schnell der Ton ausklingt
   const v = {
-    end: when + long,
+    end: when + long, start: when, cost: src.length, level, kind: S.kind,
+    // Wie laut der Ton zur Zeit t noch ist, geschätzt
+    now: (t) => (t < when ? level : level * (S.kind === 'pluck' ? Math.exp((when - t) / 1.4) : 1) * (t > off ? Math.exp((off - t) / fall) : 1)),
+    // Schnell und ohne Knacken ausblenden, auch wenn der Ton schon ausklingt
+    drop(t, rel = 0.05) { try { const g = t > off ? base * Math.exp((off - t) / fall) : base; out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(g, t); out.gain.setTargetAtTime(0, t, rel); src.forEach((o) => { try { o.stop(t + rel * 6); } catch { /* schon zu Ende */ } }); off = Math.min(off, t); fall = rel; v.end = t + rel * 6; v.gone = true; } catch { /* schon beendet */ } },
     stop(t, rel = S.rel) {
       t = Math.max(t, when + at);
-      try { out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(base, t); out.gain.setTargetAtTime(0, t, rel / 3.2); src.forEach((o) => { try { o.stop(t + rel * 2.2); } catch { /* schon zu Ende */ } }); v.end = t + rel * 2.2; } catch { /* schon beendet */ }
+      try { out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(base, t); out.gain.setTargetAtTime(0, t, rel / 3.2); off = t; fall = rel / 3.2; src.forEach((o) => { try { o.stop(t + rel * 2.2); } catch { /* schon zu Ende */ } }); v.end = t + rel * 2.2; } catch { /* schon beendet */ }
     },
     kill() { try { out.gain.cancelScheduledValues(0); out.gain.value = 0; src.forEach((o) => { try { o.stop(); } catch { /* egal */ } }); } catch { /* schon beendet */ } },
   };
