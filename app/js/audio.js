@@ -2,7 +2,7 @@
 import { INSTRUMENTS, capacity, choirOf, compile, tempoMap } from './model.js';
 import { Choir, LEAD, isChoir, phrases, willSing } from './chor.js';
 import { RATE } from './singen.js';
-import { SOUND, bankOf, loadBank, prepare, tone } from './klang.js';
+import { SOUND, bankOf, levelOf, loadBank, prepare, tone } from './klang.js';
 import { ROOM, ROOMS, impulse } from './raum.js';
 
 
@@ -24,13 +24,47 @@ export async function loadFor(song, C = compile(song)) {
 }
 export const loadInstrument = (inst) => loadBank(bankOf({ inst }));
 
+// ---------- Lautstärke im Voraus ----------
+// Wie laut wird das Lied an seiner lautesten Stelle? Daraus ergibt sich, wie weit der Ausgang zurückgenommen wird.
+// So bleibt ein Tutti im Fortissimo sauber und der Unterschied zu den leisen Stellen erhalten.
+const BIN = 0.1, loudness = new WeakMap();
+function power(song, C) {
+  let by = loudness.get(C);
+  if (by) return by;
+  loudness.set(C, (by = new Map()));
+  const size = Math.ceil(C.seconds / BIN) + 2, S = new Map(song.parts.map((p) => [p.id, SOUND[bankOf(p)]]));
+  for (const n of C.notes) {
+    const s = S.get(n.part);
+    if (!s) continue;
+    if (!by.has(n.part)) by.set(n.part, new Float32Array(size));
+    const e = by.get(n.part), a = levelOf(s, n) ** 2, top = n.env ? Math.max(1, ...n.env.map(([, v]) => v / n.amp)) ** 2 : 1, i0 = Math.floor(n.s / BIN), i1 = Math.min(size - 1, i0 + Math.max(1, Math.min(300, Math.ceil((n.e - n.s) / BIN))));
+    for (let i = i0; i < i1; i++) e[i] += a * top * (s.kind === 'pluck' ? 0.87 ** (i - i0) : 1);
+  }
+  return by;
+}
+export function headroom(song, C) {
+  if (!C) return 1;
+  const by = power(song, C), all = new Float32Array(Math.ceil(C.seconds / BIN) + 2);
+  for (const p of song.parts) { const e = by.get(p.id), v = (p.vol * p.vol * 1.5) ** 2; if (e) for (let i = 0; i < e.length; i++) all[i] += e[i] * v; }
+  let max = 0;
+  for (let i = 0; i + 3 < all.length; i++) max = Math.max(max, (all[i] + all[i + 1] + all[i + 2] + all[i + 3]) / 4);
+  const over = 10 * Math.log10(max + 1e-9) - ROOMY;
+  return over > 0 ? 10 ** (-Math.min(15, over * 0.9) / 20) : 1;
+}
+const ROOMY = 11; // bis hierhin (in dB, gemessen an vielen Liedern) reicht der Platz ohne Zurücknehmen
+
+// Letzte Sicherung: rundet Spitzen ab, statt sie abzuschneiden. Unterhalb von 0,8 ändert sich nichts.
+const soft = (() => { const n = 4097, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 8 - 4, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18)); } return c; })();
+
 // ---------- Mischpult ----------
 // Weg eines Instruments: Klangregler → Entfernung → Lautstärke → links/rechts → Ausgang, dazu zwei Wege in den Raum
 export function mixer(ctx, live = false) {
   const out = ctx.createGain(), limit = ctx.createDynamicsCompressor(), late = ctx.createGain(), early = ctx.createGain(), chans = {}, meter = live && ctx.createAnalyser ? ctx.createAnalyser() : null;
   limit.threshold.value = -4; limit.ratio.value = 12; limit.attack.value = 0.003; limit.release.value = 0.2; limit.knee.value = 5;
-  out.connect(limit); limit.connect(ctx.destination);
-  if (meter) { meter.fftSize = 1024; limit.connect(meter); }
+  const quarter = ctx.createGain(), clip = ctx.createWaveShaper();
+  quarter.gain.value = 0.25; clip.curve = soft;
+  out.connect(limit); limit.connect(quarter); quarter.connect(clip); clip.connect(ctx.destination);
+  if (meter) { meter.fftSize = 1024; clip.connect(meter); }
   let room = null, wet = null;
   const enter = (id) => {
     if (room === id) return;
@@ -42,7 +76,7 @@ export function mixer(ctx, live = false) {
   const read = new Float32Array(1024), level = (an) => { an.getFloatTimeDomainData(read); let e = 0, n = an.fftSize; for (let i = 0; i < n; i++) e = Math.max(e, Math.abs(read[i])); return e; };
   return {
     ctx, out,
-    set(song, now = false) {
+    set(song, now = false, C = null) {
       const solo = song.parts.some((p) => p.solo), hall = song.wet ?? 0.5;
       enter(ROOMS[song.room] ? song.room : ROOM);
       const to = (q, x, hard) => { if (hard) { q.cancelScheduledValues?.(0); q.value = x; } else q.setTargetAtTime(x, ctx.currentTime, 0.02); };
@@ -67,7 +101,7 @@ export function mixer(ctx, live = false) {
         to(c.late.gain, wet * FULL_WET * (0.75 + 0.6 * dep) * hall * 2, hard); to(c.early.gain, (0.25 + 0.55 * dep) * Math.min(1, wet * 3) * Math.min(1, hall * 2), hard);
       }
       for (const id of Object.keys(chans)) if (!song.parts.some((p) => p.id === id)) { for (const x of Object.values(chans[id])) x.disconnect(); delete chans[id]; }
-      to(out.gain, 0.92 * Math.min(1, Math.sqrt(9 / Math.max(9, song.parts.length + 3))) * (song.vol ?? 1), now);
+      to(out.gain, 0.92 * Math.min(1, Math.sqrt(9 / Math.max(9, song.parts.length + 3))) * (song.vol ?? 1) * headroom(song, C), now);
     },
     chan: (id) => chans[id]?.in || out,
     // Pegel für die Anzeige, 0 … 1
@@ -76,9 +110,10 @@ export function mixer(ctx, live = false) {
 }
 
 // Eine Note aus compile() zum Klingen bringen: Staccato kurz, unter Bögen gebunden
-function sound(ctx, mix, C, bank, n, when) {
-  const len = n.e - n.s, dur = n.gate ? Math.max(0.07, len * n.gate) : n.leg ? len + 0.05 : n.ten ? len : Math.max(0.05, len * 0.97 - (n.breath || 0));
-  return tone(ctx, mix.chan(n.part), bank, n.env ? { ...n, env: n.env.map(([t, a]) => [C.toSec(n.t + t) - n.s, a]) } : n, when, dur);
+// late: so viele Sekunden kommt er zu spät, dann ist er entsprechend kürzer
+function sound(ctx, mix, C, bank, n, when, lean, late = 0) {
+  const len = n.e - n.s - late, dur = n.gate ? Math.max(0.07, len * n.gate) : n.leg ? len + 0.05 : n.ten ? len : Math.max(0.05, len * 0.97 - (n.breath || 0));
+  return tone(ctx, mix.chan(n.part), bank, n.env ? { ...n, env: n.env.map(([t, a]) => [C.toSec(n.t + t) - n.s - late, a]) } : n, when, dur, lean);
 }
 // Eine gesungene Phrase abspielen. when: Zeitpunkt des ersten Tons, auch schon vorbei (dann mitten hinein)
 const SING_GAIN = 0.8;
@@ -107,16 +142,44 @@ function click(ctx, dest, when, strong) {
   return { end: when + 0.08, kill() { try { o.stop(); } catch { /* egal */ } } };
 }
 
+// ---------- Stimmen zählen ----------
+// Jeder klingende Ton kostet Rechenzeit. Werden es zu viele, kommt das Gerät nicht mehr nach und der Ton reißt ab.
+// Darum gibt es eine Obergrenze: Ist sie erreicht, hören die leisesten Töne etwas früher auf.
+const MOST = 110, LEAST = 28;
+export class Voices {
+  constructor() { this.max = MOST; this.all = []; }
+  get used() { let n = 0; for (const v of this.all) n += v.cost; return n; }
+  tidy(t) { this.all = this.all.filter((v) => v.end > t); }
+  get lean() { return this.used > this.max * 0.55; }
+  add(v, part, midi, t) {
+    if (!v?.drop) return;
+    v.part = part; v.midi = midi;
+    // Dieselbe Saite, Taste oder Trommel noch einmal angeschlagen: Der alte Ton macht dem neuen Platz
+    if (v.kind === 'pluck') { const same = this.all.filter((x) => !x.gone && x.part === part && x.midi === midi && x.start < v.start - 0.02); for (const x of same.slice(0, Math.max(0, same.length - 1))) x.drop(Math.max(t, v.start), 0.07); }
+    this.all.push(v);
+    let n = this.all.reduce((a, x) => a + (x.gone ? 0 : x.cost), 0);
+    if (n <= this.max) return;
+    const at = Math.max(t, v.start), old = this.all.filter((x) => !x.gone && x.start < at - 0.06).sort((a, b) => a.now(at) - b.now(at));
+    for (const x of old) { if (n <= this.max) break; x.drop(at); n -= x.cost; }
+  }
+  // Auf schwachen Geräten: Spielen viele Instrumente gleichzeitig denselben Ton, genügen einige davon
+  spare(midi, start) { return this.max < MOST && this.all.reduce((a, x) => a + (x.gone ? 0 : x.cost), 0) >= this.max && this.all.filter((x) => !x.gone && Math.abs(x.start - start) < 0.03 && (x.midi - midi) % 12 === 0).length > 1; }
+  // Das Gerät kommt nicht nach: weniger Töne gleichzeitig
+  strain() { this.max = Math.max(LEAST, Math.round(Math.min(this.max, this.used || this.max) * 0.7)); }
+}
+
 // ---------- Wiedergabe ----------
 export class Player {
-  constructor() { this.playing = false; this.tick = 0; this.metro = false; this.loop = null; this.countIn = false; this.begin = 0; this.waiting = false; this.view = (s) => s; this.onend = () => {}; this.live = new Set(); this.sung = []; this.singing = []; choir.onready = () => this.joinIn(); }
+  constructor() { this.playing = false; this.tick = 0; this.metro = false; this.loop = null; this.countIn = false; this.begin = 0; this.waiting = false; this.view = (s) => s; this.onend = () => {}; this.live = new Set(); this.voices = new Voices(); this.sung = []; this.singing = []; choir.onready = () => this.joinIn(); }
 
   // Muss aus einer Berührung heraus gerufen werden, sonst sperren Browser den Ton.
   async wake() {
     if (!this.ctx) {
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* nur iOS */ }
-      this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 0.03 }); // etwas Vorrat, damit dichte Stellen nicht abreißen
       this.mix = mixer(this.ctx, true);
+      // Anruf, Wecker oder ein anderes Programm hat den Ton angehalten: weiterspielen, sobald es geht
+      this.ctx.onstatechange = () => { if (this.playing && this.ctx.state !== 'running') this.ctx.resume()?.catch?.(() => {}); };
     }
     if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise((r) => { setTimeout(r, 800); })]);
     return this.ctx;
@@ -127,7 +190,7 @@ export class Player {
     this.C = compile(song);
     this.findPhrases();
     this.tick = Math.min(pos, this.C.total);
-    this.mix?.set(song);
+    this.mix?.set(song, false, this.C);
     if (this.hold != null) this.hold = this.tick;
     else if (this.playing) { this.anchor(this.tick, true); this.resing(); }
   }
@@ -171,7 +234,7 @@ export class Player {
   }
   // Alle Phrasen, die an dieser Stelle schon klingen
   enter(sec, base) { const r = this.range(), end = r ? this.C.toSec(r.b) : Infinity; for (const p of this.sung) if (p.s < sec + LEAD && p.e > sec + 0.05 && p.s < end) this.sing(p, base, base + end); }
-  mixNow(song) { this.song = this.view(song); this.mix?.set(this.song); }
+  mixNow(song) { this.song = this.view(song); this.mix?.set(this.song, false, this.C); }
   range() { const l = this.loop; return l && l.b <= this.C.total && l.a < l.b ? l : l ? { a: 0, b: this.C.total } : null; }
 
   // base: Zeitpunkt der Audiouhr, an dem Sekunde 0 des Liedes läge
@@ -190,7 +253,7 @@ export class Player {
     if (r && (tick < r.a || tick >= r.b)) tick = r.a;
     if (tick >= this.C.total - 1) tick = r ? r.a : 0;
     this.stopVoices();
-    this.mix.set(this.song, true);
+    this.mix.set(this.song, true, this.C);
     if (!this.sung.length && willSing(this.song)) { await choir.load(this.song).catch((e) => console.warn(e)); if (this.starting !== mark) return; this.findPhrases(); }
     clearTimeout(this.early);
     if (this.sung.length) { // auf den Anfang kurz warten, der Rest wird unterwegs fertig
@@ -201,6 +264,7 @@ export class Player {
       this.hold = null;
     }
     this.starting = null;
+    this.clock = null;
     this.playing = true;
     this.finish = null;
     const pre = this.countIn ? this.lead(tick) : null;
@@ -225,9 +289,11 @@ export class Player {
     return Math.max(0, Math.min(this.C.total, this.C.toTick(Math.max(0, t - s.base))));
   }
   pump() {
-    const { ctx, C } = this, now = ctx.currentTime, ahead = document.hidden ? 1.6 : 0.22, r = this.range(), endSec = C.toSec(r ? r.b : C.total);
+    const { ctx, C } = this, now = ctx.currentTime, ahead = document.hidden ? 1.6 : 0.3, r = this.range(), endSec = C.toSec(r ? r.b : C.total);
     if (this.waiting && now >= this.begin - 0.03) { this.waiting = false; this.joinIn(); }
     if (this.finish) { if (now >= this.finish) { this.pause(); this.tick = 0; this.onend(); } return; }
+    this.watch(now);
+    this.voices.tidy(now);
     let base = this.segs[this.segs.length - 1].base;
     for (let guard = 0; guard < 50 && base + this.cursor < now + ahead; guard++) {
       const to = Math.min(endSec, now + ahead - base);
@@ -246,6 +312,14 @@ export class Player {
     if (this.sung.length && !(this.beatNo = ((this.beatNo || 0) + 1) % 12)) { const s = now - base; this.ahead(s, 20); if (r && s > endSec - 8) this.ahead(C.toSec(r.a), 8); }
     for (const v of this.live) if (v.end < now) this.live.delete(v);
   }
+  // Bleibt die Audiouhr hinter der echten Zeit zurück, ist das Gerät überlastet
+  watch(now) {
+    const t = performance.now() / 1000, c = this.clock;
+    if (!c || document.hidden || this.ctx.state !== 'running' || t - c.t > 2) { this.clock = { t, now }; return; }
+    if (t - c.t < 0.5) return;
+    if (t - c.t - (now - c.now) > 0.045) this.voices.strain();
+    this.clock = { t, now };
+  }
   schedule(a, b, base) {
     const { C, ctx, mix, song } = this, inst = {};
     for (const p of song.parts) inst[p.id] = bankOf(p);
@@ -256,14 +330,19 @@ export class Player {
     for (; i < C.notes.length && C.notes[i].s < b + near; i++) {
       const n = C.notes[i];
       if (n.sung || n.s < a - 1e-6 || n.s >= b - 1e-6) continue;
-      const v = sound(ctx, mix, C, inst[n.part], n, Math.max(ctx.currentTime, base + n.s));
-      if (v) this.live.add(v);
+      // War die App kurz beschäftigt, holt sie nicht alles auf einmal nach
+      const now = ctx.currentTime, late = now - base - n.s;
+      if ((late > 0.12 && n.e - n.s - late < 0.15) || this.voices.spare(n.midi, Math.max(now, base + n.s))) continue;
+      try {
+        const v = sound(ctx, mix, C, inst[n.part], n, Math.max(now, base + n.s), this.voices.lean, late > 0.12 ? late : 0);
+        if (v) { this.live.add(v); this.voices.add(v, n.part, n.midi, now); }
+      } catch (e) { console.warn(e); } // ein einzelner Ton darf nie das ganze Lied anhalten
     }
     const stop = this.range() ? base + C.toSec(this.range().b) : Infinity;
     for (const p of this.sung) if (p.s - LEAD >= a - 1e-6 && p.s - LEAD < b - 1e-6 && base + p.s < stop) this.sing(p, base, stop);
     if (this.metro) for (const x of C.beats) { const s = C.toSec(x.t); if (s >= a - 1e-6 && s < b - 1e-6) this.live.add(click(ctx, mix.out, base + s, x.strong)); }
   }
-  stopVoices() { for (const v of this.live) v.kill(); this.live.clear(); this.singing = []; }
+  stopVoices() { for (const v of this.live) v.kill(); this.live.clear(); this.voices.all = []; this.singing = []; }
   pause() {
     if (this.playing) this.tick = this.position();
     this.starting = this.hold = null;
@@ -278,7 +357,7 @@ export class Player {
   // Einzelnen Ton anspielen (Klaviatur, Noteneingabe)
   async note(part, midi, dur = 0.5) {
     await this.wake();
-    this.mix.set(this.song);
+    this.mix.set(this.song, false, this.C);
     if (isChoir(part)) {
       await choir.load(this.song);
       const x = await choir.tone(this.song, part, midi, dur === Infinity ? 5 : dur), t = this.ctx.currentTime + 0.01, v = x && chant(this.ctx, this.mix.chan(part.id), x, t - x.from);
@@ -298,7 +377,7 @@ async function renderSong(song, progress) {
   await loadFor(song, C);
   const choral = phrases(song, C), pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 1.2 + Math.min(7, ROOMS[song.room || ROOM]?.t[1] ?? 2)) * rate);
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, length, rate), mix = mixer(ctx);
-  mix.set(song, true);
+  mix.set(song, true, C);
   const inst = Object.fromEntries(song.parts.map((p) => [p.id, bankOf(p)]));
   // Töne erst kurz vor ihrem Einsatz anlegen: Liegen alle von Anfang an bereit, wird die Rechnung bei langen Liedern viel zu langsam
   const jobs = C.notes.filter((n) => !n.sung).map((n) => [n.s, () => sound(ctx, mix, C, inst[n.part], n, n.s + pre)]);
