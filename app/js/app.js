@@ -28,7 +28,7 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '5.1';
+const VERSION = '5.2';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
@@ -119,7 +119,7 @@ function render() {
     L.systems.forEach((S, k) => {
       const sec = secs[S.si];
       if (S.first) html += `<div class="sechead"><h2><button class="secname" type="button" data-sec="${S.si}">${esc(sec.name)}${ui('edit')}</button></h2>
-        <button class="secbtn" type="button" data-loop="${S.si}" aria-pressed="${player.loop?.id === song.measures[sec.start].id}">${ui('loop')}Abschnitt wiederholen</button>${sec.tempo ? `<span class="secbtn">♩ = ${Math.round(sec.tempo)}</span>` : ''}</div>`;
+        <button class="secbtn" type="button" data-loop="${S.si}" aria-pressed="${player.loop?.id === song.measures[sec.start].id}">${ui('loop')}Abschnitt wiederholen</button><button class="secbtn" type="button" data-copy="${S.si}">${ui('copy')}Abschnitt kopieren</button>${sec.tempo ? `<span class="secbtn">♩ = ${Math.round(sec.tempo)}</span>` : ''}</div>`;
       html += `<div class="system" data-k="${k}"><div class="art"></div>${S.measures.map((m) => `<button class="barnum" type="button" data-bar="${m.mi}" aria-label="Takt ${m.mi + 1} bearbeiten">${m.mi + 1}</button>`).join('')}</div>`;
       if (L.systems[k + 1]?.si !== S.si) html += `<div class="addrow"><button class="add" type="button" data-add="1" data-at="${sec.end}">${ui('plus')}Takt</button><button class="add" type="button" data-add="4" data-at="${sec.end}">${ui('plus')}Notenzeile (4 Takte)</button>${S.si === secs.length - 1 ? `<button class="add big" type="button" data-newsec="1">${ui('plus')}Abschnitt</button>` : ''}</div>`;
     });
@@ -1138,6 +1138,7 @@ el.paper.addEventListener('click', (e) => {
   if (b.dataset.bar) barMenu(+b.dataset.bar);
   else if (b.dataset.add) { const at = +b.dataset.at, n = +b.dataset.add; edit((s) => { M.insertMeasures(s, at, n); }); cur = { mi: at, sid: cur.sid, idx: 0 }; sel = null; marks(); toBar(at, 'near'); } else if (b.dataset.newsec) newSection();
   else if (b.dataset.sec) sectionDialog(+b.dataset.sec);
+  else if (b.dataset.copy) copyDialog(+b.dataset.copy);
   else if (b.dataset.loop) {
     const s = M.sections(song)[+b.dataset.loop], id = song.measures[s.start].id;
     player.loop = player.loop?.id === id ? null : { id };
@@ -1196,7 +1197,7 @@ function sectionDialog(i) {
   const s = M.sections(song)[i], n = M.sections(song).length;
   const d = dialog(s.name, `<label class="field">Name<input id="n" maxlength="40" autocomplete="off"></label><div class="chips">${SECTIONS.map((x) => `<button type="button" data-n="${x}">${x}</button>`).join('')}</div>
     <label class="field">Tempo in diesem Abschnitt<input id="t" type="number" inputmode="numeric" min="20" max="300" placeholder="wie im Lied (${Math.round(song.tempo)})"><small>Leer lassen, um das Liedtempo zu verwenden.</small></label>
-    <div class="menu"><button type="button" data-a="play">${ui('play')}<span>Ab hier abspielen</span></button><button type="button" data-a="ens">${ui('cast')}<span>Solo, Duett, Trio, Quartett, Tutti</span></button><button type="button" data-a="dup">${ui('copy')}<span>Abschnitt duplizieren</span></button><button type="button" data-a="up" ${i ? '' : 'disabled'}>${ui('up')}<span>Nach vorn schieben</span></button><button type="button" data-a="down" ${i < n - 1 ? '' : 'disabled'}>${ui('down')}<span>Nach hinten schieben</span></button><button type="button" class="warn" data-a="del" ${n > 1 ? '' : 'disabled'}>${ui('trash')}<span>Abschnitt löschen</span></button></div>`, { cls: 'small' });
+    <div class="menu"><button type="button" data-a="play">${ui('play')}<span>Ab hier abspielen</span></button><button type="button" data-a="ens">${ui('cast')}<span>Solo, Duett, Trio, Quartett, Tutti</span></button><button type="button" data-a="dup">${ui('copy')}<span>Abschnitt kopieren</span></button><button type="button" data-a="up" ${i ? '' : 'disabled'}>${ui('up')}<span>Nach vorn schieben</span></button><button type="button" data-a="down" ${i < n - 1 ? '' : 'disabled'}>${ui('down')}<span>Nach hinten schieben</span></button><button type="button" class="warn" data-a="del" ${n > 1 ? '' : 'disabled'}>${ui('trash')}<span>Abschnitt löschen</span></button></div>`, { cls: 'small' });
   d.$('#n').value = s.name;
   d.$('#t').value = s.tempo ? Math.round(s.tempo) : '';
   const put2 = () => edit((q) => { const sec = q.measures[s.start].sec ??= {}; sec.name = d.$('#n').value.trim() || s.name; const t = +d.$('#t').value; if (t) sec.tempo = Math.max(20, Math.min(300, t)); else delete sec.tempo; }, { key: 'sec' + s.start });
@@ -1208,11 +1209,33 @@ function sectionDialog(i) {
     d.close();
     if (b.dataset.a === 'play') play(player.C.starts[s.start]);
     if (b.dataset.a === 'ens') ensembleDialog(s.start, s.end - 1);
-    if (b.dataset.a === 'dup') { let at; edit((q) => { at = M.duplicateSection(q, i); }); toBar(at, 'near'); }
+    if (b.dataset.a === 'dup') copyDialog(i);
     if (b.dataset.a === 'up') edit((q) => { M.moveSection(q, i, -1); });
     if (b.dataset.a === 'down') edit((q) => { M.moveSection(q, i, 1); });
     if (b.dataset.a === 'del' && await confirmBox(`„${s.name}“ löschen?`, `${s.end - s.start} Takte mit allen Noten werden gelöscht. Du kannst das rückgängig machen.`, 'Löschen')) { edit((q) => { M.deleteSection(q, i); }); fixCursor(); marks(); }
   });
+}
+// Refrain 1 → Refrain 2: alle Noten, Texte und Zeichen noch einmal an anderer Stelle
+function copyDialog(i) {
+  const all = M.sections(song), s = all[i], last = all.length - 1, bars = s.end - s.start;
+  const words = song.measures.slice(s.start, s.end).some((m) => Object.values(m.ev).some((l) => l.some((e) => e.ly)));
+  const d = dialog(`„${s.name}“ kopieren`, `<p>${bars === 1 ? 'Der Takt wird' : `Alle ${bars} Takte werden`} mit Noten und Zeichen noch einmal eingefügt.</p><form><label class="field">Name der Kopie<input id="cn" maxlength="40" autocomplete="off"></label>
+    <label class="field">Wohin?<select id="cw">${all.map((x, k) => `<option value="${k}">${k === last ? 'Ganz ans Ende' : 'Nach'}${k === last ? ` (nach „${esc(x.name)}“)` : ` „${esc(x.name)}“`}</option>`).join('')}</select></label>
+    ${words ? '<label class="check"><input id="ct" type="checkbox" checked>Liedtext mitkopieren</label>' : ''}<div class="btns"><button class="btn go">Kopieren</button></div></form>`, { cls: 'small' });
+  d.$('#cn').value = M.freeName(song, s.name);
+  // Vor einem Schluss einfügen, sonst ganz hinten
+  d.$('#cw').value = String(last > 0 && i < last && /^(outro|schlu(ss|ß)|ende|coda|nachspiel)/i.test(all[last].name) ? last - 1 : last);
+  d.$('form').onsubmit = (e) => {
+    e.preventDefault();
+    const name = d.$('#cn').value.trim() || M.freeName(song, s.name), after = +d.$('#cw').value, text = d.$('#ct')?.checked ?? true;
+    let at;
+    d.close();
+    edit((q) => { at = M.duplicateSection(q, i, after, { name, text }); });
+    cur = { mi: at, sid: cur.sid, idx: 0 }; sel = null; marks();
+    const head = el.paper.querySelector(`[data-copy="${after + 1}"]`)?.closest('.sechead');
+    if (head) el.scroll.scrollTop += head.getBoundingClientRect().top - el.scroll.getBoundingClientRect().top - 8;
+    toast(`„${name}“ ist eingefügt: Takt ${at + 1} bis ${at + bars}.`);
+  };
 }
 const scopeHtml = (mi) => (mi ? `<div class="chips" id="scope"><button type="button" data-all="" aria-pressed="true">Ab Takt ${mi + 1}</button><button type="button" data-all="1" aria-pressed="false">Ganzes Lied</button></div>` : '');
 const scope = (d) => { let all = false; d.$('#scope')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; all = !!b.dataset.all; d.$('#scope').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }); return () => all; };
@@ -1577,7 +1600,7 @@ function moreMenu() {
 }
 function help() {
   dialog('So geht’s', `<h3>Mit der Hand schreiben</h3><p>Tippe auf „Handschrift“ und zeichne auf die Linien. Kurz nach dem letzten Strich wird daraus eine echte Note. Die Höhe des Notenkopfs bestimmt den Ton.</p><ul><li>Kopf ausgemalt und Hals: Viertelnote. Kopf offen und Hals: halbe Note. Nur offener Kopf: ganze Note.</li><li>Ein Fähnchen: Achtel, zwei Fähnchen: Sechzehntel. Auch Noten mit Balken gehen.</li><li>Punkt rechts neben die Note: punktiert. Kreuz, B und Auflösungszeichen links davor.</li><li>Kopf über oder unter eine Note: Akkord.</li><li>Ganze Pause unter die zweite Linie von oben, halbe Pause auf die mittlere Linie.</li><li>Senkrechter Strich durch alle fünf Linien: neuer Takt.</li><li>Kräftig durchstreichen: löschen.</li><li>Unter die Noten: p, mp, mf, f, pp, ff und Gabeln für lauter und leiser.</li><li>Punkt über oder unter dem Kopf: Staccato. Kleiner Keil: Akzent. Bogen mit Punkt darüber: Fermate.</li><li>Bogen von Note zu Note: Haltebogen bei gleichen Tönen, sonst Bindebogen.</li><li>Senkrechter Strich mit zwei Punkten: Wiederholung.</li></ul><p>Falsch erkannt? Tippe unten in der Karte auf das richtige Zeichen. Die App lernt dabei deine Schrift.</p>
-  <h3>Noten bearbeiten</h3><p>Note antippen und nach oben, unten oder zur Seite ziehen. Die Karte unten ändert Wert, Vorzeichen und Tonhöhe. Eine gelöschte Note wird zur Pause; löschst du auch die Pause, rücken die Noten nach.</p><h3>Takte und Abschnitte</h3><p>Die Zahl über jedem Takt öffnet das Taktmenü. Mit den Plus-Schaltflächen kommen Takte, Notenzeilen und Abschnitte dazu.</p>
+  <h3>Noten bearbeiten</h3><p>Note antippen und nach oben, unten oder zur Seite ziehen. Die Karte unten ändert Wert, Vorzeichen und Tonhöhe. Eine gelöschte Note wird zur Pause; löschst du auch die Pause, rücken die Noten nach.</p><h3>Takte und Abschnitte</h3><p>Die Zahl über jedem Takt öffnet das Taktmenü. Mit den Plus-Schaltflächen kommen Takte, Notenzeilen und Abschnitte dazu. „Abschnitt kopieren“ über den Noten macht aus dem ersten Refrain den zweiten: Du wählst, wo er stehen soll, und ob der Liedtext mitkommt.</p>
   <h3>Lautstärke, Bögen und andere Zeichen</h3><p>Tippe auf eine Note und dann in der Leiste „Zeichen“ auf das passende Symbol. Bei Gabeln und Bögen tippst du danach auf die letzte Note. Noch einmal antippen entfernt ein Zeichen.</p><ul><li>Lautstärken gelten für die ganze Stimme, bis eine neue kommt. Ohne Angabe klingt alles mezzoforte.</li><li>„Solo bis Tutti“ bestimmt, wer in welchen Takten spielt. Von Solo bis Quartett singt im Chor je Stimme nur eine Person.</li><li>„Tempo“ ändert die Geschwindigkeit ab einem Takt oder wird nach und nach langsamer und schneller. „Spieltechnik“ schaltet auf Pizzicato, Tremolo oder Dämpfer um.</li><li>„Liedtext“ schreibt unter die Noten: Leertaste springt zur nächsten Note, ein Strich trennt Silben.</li></ul>
   <h3>Orchester und Mischpult</h3><p>In der Instrumentenliste stellt „Orchester“ die Besetzung zusammen, „Klang“ zeigt Position, Hall, Bässe und Höhen. „Bühne“ wählt den Raum: Stelle dort Instrumente und Chor dazu und ziehe sie an ihren Platz. Weiter hinten klingt es entfernter. Das Auge blendet eine Stimme im Blatt aus, sie klingt aber weiter. Alle Stimmen sind so notiert, wie sie klingen, auch Klarinette, Saxofon, Trompete und Horn.</p>
   <h3>Klaviatur</h3><p>Bei „Länge: wie gespielt“ zählt, wie lange du drückst. Beim Tempo 100 ist eine halbe Sekunde ein Viertel, zwei Sekunden eine Ganze. Bei schnellen Läufen zählt der Abstand der Töne. Drückst du zwei Tasten zusammen, wird daraus ein Zweiklang. Spielst du langsamer als das eingestellte Tempo, stelle das Tempo niedriger. Ein Tipp auf „Länge“ wechselt zum festen Notenwert aus der Werkzeugleiste.</p><h3>Chor mit Liedtext</h3><p>Füge Sopran, Alt, Tenor oder Bass hinzu, schreibe Noten und darunter den Liedtext. Bei der Wiedergabe singen die Stimmen den Text. Trenne Silben mit einem Strich, dann passt jede Silbe auf ihre Note. Eine Chorstimme ohne eigenen Text singt den der anderen mit. Ohne Text singt der Chor einen Vokal. Unter „Chor“ in der Instrumentenliste wählst du Chorart, Größe und Vokal. Gesungene Vokale sind echte Aufnahmen, die Mitlaute berechnet das Gerät. Darum ist der Text nicht ganz so deutlich wie bei einem echten Chor.</p>
@@ -1585,7 +1608,7 @@ function help() {
 }
 
 function news() {
-  dialog('Neu in Version 5', '<p>Deine Lieder sind alle noch da, dazu liegt von jedem eine Sicherungskopie vor dem Update.</p><ul><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
+  dialog('Neu in Version 5', '<p>Deine Lieder sind alle noch da, dazu liegt von jedem eine Sicherungskopie vor dem Update.</p><ul><li>Neu in 5.2: „Abschnitt kopieren“ macht aus Refrain 1 mit einem Tipp Refrain 2, samt Liedtext und Zeichen</li><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
 }
 
 // ================= Tastatur =================
