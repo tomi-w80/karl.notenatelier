@@ -9,7 +9,7 @@ const BREATHE = 0.32; // Atemholen vor einer Phrase
 const LEVEL = 0.05; // Pegel der Vokale
 const M = 1024, HOP = 0.01, VOICELESS = 'ptkfsSCXh_', isVowel = (p) => VOWELS.includes(p);
 // clear: wie stark gehaltene Vokale zum gesprochenen Laut hin geformt werden, colour: dasselbe für Vokale ohne eigene Aufnahme
-export const TUNE = { cons: 1.7, noise: 1.7, hiss: 1.3, sharp: 0.35, cap: 0, narrow: 1.3, speed: 1.3, clear: 0.45, colour: 0.75, tilt: 0.8 };
+export const TUNE = { cons: 1.7, noise: 2.8, hiss: 2.2, sharp: 0.35, cap: 0, narrow: 1.3, speed: 1.3, clear: 0.45, colour: 0.75, tilt: 0.8 };
 // Chorarten. size: Stimmgröße (höher = kleinerer Mundraum), vib: Vibrato in Halbtönen, blend: wie genau alle zusammen sind
 // (Halbtöne, Sekunden), air: Hauch, bright: Höhen in dB, sex: Wer singt, wenn es nicht nach der Stimmlage geht
 const KINDS = {
