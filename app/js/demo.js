@@ -96,3 +96,29 @@ export function choirSong() {
   setEnsemble(s, 7, 11, 'tutti', []);
   return s;
 }
+
+// Volkslied „Alle Vögel sind schon da“ (Text: Hoffmann von Fallersleben), eigener vierstimmiger Satz: zeigt den singenden Chor
+const BIRD_BARS = {
+  soprano: ['F4.4* A4.8 C5.4 F5.4', 'D5.4 F5.4 C5.2', 'Bb4.4* C5.8 A4.4 F4.4', 'G4.2 F4.2', 'C5.4 Bb4.4 A4.4 C5.4', 'Bb4.4 A4.4 G4.2'],
+  alto: ['C4.4* F4.8 A4.4 A4.4', 'F4.4 F4.4 F4.2', 'G4.4* G4.8 F4.4 D4.4', 'E4.2 C4.2', 'F4.4 E4.4 F4.4 F4.4', 'F4.4 F4.4 E4.2'],
+  tenor: ['A3.4* C4.8 C4.4 C4.4', 'Bb3.4 D4.4 A3.2', 'E4.4* E4.8 C4.4 A3.4', 'Bb3.2 A3.2', 'A3.4 C4.4 C4.4 A3.4', 'D4.4 C4.4 C4.2'],
+  basso: ['F3.4* F3.8 F3.4 F3.4', 'Bb2.4 Bb2.4 F3.2', 'C3.4* C3.8 F3.4 D3.4', 'C3.2 F3.2', 'F3.4 G3.4 F3.4 F3.4', 'Bb2.4 F3.4 C3.2'],
+  r: ['[A3+C4+F4].4 [A3+C4+F4].4 [A3+C4+F4].4 [A3+C4+F4].4', '[Bb3+D4+F4].4 [Bb3+D4+F4].4 [A3+C4+F4].2', '[Bb3+C4+E4].4 [Bb3+C4+E4].4 [A3+C4+F4].4 [A3+D4+F4].4', '[G3+Bb3+E4].2 [A3+C4+F4].2', '[A3+C4+F4].4 [Bb3+C4+E4].4 [A3+C4+F4].4 [A3+C4+F4].4', '[Bb3+D4+F4].4 [A3+C4+F4].4 [G3+C4+E4].2'],
+  l: ['F2.2 C3.2', 'Bb2.2 F2.2', 'C3.2 F2.4 D3.4', 'C3.2 F2.2', 'F2.4 G2.4 F2.2', 'Bb2.4 F2.4 C3.2'],
+};
+const BIRD_TEXT = [
+  'Al-le Vö-gel sind schon da, al-le Vö-gel, al-le! Welch ein Sin-gen, Mu-si-ziern, Pfei-fen, Zwit-schern, Ti-ri-liern! Früh-ling will nun ein-mar-schiern, kommt mit Sang und Schal-le.',
+  'Wie sie al-le lus-tig sind, flink und froh sich re-gen! Am-sel, Dros-sel, Fink und Star und die gan-ze Vo-gel-schar wün-schen dir ein fro-hes Jahr, lau-ter Heil und Se-gen.',
+];
+export function birdSong() {
+  const choir = ['soprano', 'alto', 'tenor', 'basso'], s = newSong('Alle Vögel sind schon da', { insts: [...choir, 'piano'], bars: 12, ks: -1, tempo: 104 });
+  s.composer = 'Volkslied';
+  const sid = Object.fromEntries(choir.map((k, i) => [k, s.parts[i].staves[0].id]));
+  [sid.r, sid.l] = s.parts[4].staves.map((x) => x.id);
+  s.parts[4].vol = 0.55;
+  for (const k in BIRD_BARS) [0, 1, 2, 3, 4, 5, 4, 5, 0, 1, 2, 3].forEach((b, i) => parse(s.measures[i], sid[k], BIRD_BARS[k][b]));
+  s.measures[0].sec = { name: 'Strophe 1 und 2' };
+  s.measures[0].rs = true; s.measures[11].re = 2;
+  BIRD_TEXT.forEach((t, v) => choir.forEach((k) => layText(s, sid[k], t, v)));
+  return s;
+}

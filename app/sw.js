@@ -4,7 +4,7 @@
 const CACHE = 'notenatelier-DEV';
 const STILL = 'notenatelier-klang-1';
 const CORE = ['./', 'app.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-180.png',
-  'fonts/hanken.woff2', 'fonts/oldstandard-bold.woff2', 'fonts/oldstandard.woff2', 'js/app.js', 'js/audio.js', 'js/cast.js', 'js/conduct.js', 'js/demo.js', 'js/glyphs.js', 'js/ink.js', 'js/keys.js', 'js/layout.js', 'js/midi.js', 'js/model.js', 'js/net.js', 'js/net2.js', 'js/pdf.js', 'js/recognize.js', 'js/store.js', 'js/svg.js', 'js/ui.js'];
+  'fonts/hanken.woff2', 'fonts/oldstandard-bold.woff2', 'fonts/oldstandard.woff2', 'js/app.js', 'js/audio.js', 'js/cast.js', 'js/chor.js', 'js/chorwerk.js', 'js/conduct.js', 'js/demo.js', 'js/glyphs.js', 'js/ink.js', 'js/keys.js', 'js/spiel.js', 'js/laute.js', 'js/layout.js', 'js/midi.js', 'js/model.js', 'js/net.js', 'js/net2.js', 'js/pdf.js', 'js/recognize.js', 'js/singen.js', 'js/store.js', 'js/svg.js', 'js/ui.js'];
 const SOUNDS = {
   piano: 'A0 A1 A2 A3 A4 A5 A6 A7 C1 C2 C3 C4 C5 C6 C7 C8 Ds1 Ds2 Ds3 Ds4 Ds5 Ds6 Ds7 Fs1 Fs2 Fs3 Fs4 Fs5 Fs6 Fs7',
   guitar: 'Bb2 Bb3 Bb4 Bb5 Db3 Db4 Db5 Db6 E2 E3 E4 E5 G2 G3 G4 G5',
@@ -31,7 +31,7 @@ const SOUNDS = {
   xylophone: 'F4 Bb4 Eb5 Ab5 Db6 Gb6 B6 E7 A7 C8',
   choir: 'E2 Ab2 C3 E3 Ab3 C4 E4 Ab4 C5 E5 Ab5 C6',
 };
-const SOUND_FILES = Object.entries(SOUNDS).flatMap(([i, l]) => l.split(' ').map((n) => `klang/${i}_${n}.mp3`));
+const SOUND_FILES = ['klang/stimme.bin', ...Object.entries(SOUNDS).flatMap(([i, l]) => l.split(' ').map((n) => `klang/${i}_${n}.mp3`))];
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

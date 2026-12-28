@@ -7,7 +7,12 @@ import assert from 'node:assert/strict';
 const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../app');
 const load = (f) => import(path.join(APP, 'js', f));
 const M = await load('model.js');
-const { choirSong, demoSong } = await load('demo.js');
+const Spiel = await load('spiel.js');
+const { sounds } = await load('laute.js');
+const { phrases } = await load('chor.js');
+const { Voice, sing, RATE } = await load('singen.js');
+const stimme = new Voice(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/stimme.bin'))).buffer);
+const { birdSong, choirSong, demoSong } = await load('demo.js');
 const { layout } = await load('layout.js');
 const { songMidi } = await load('midi.js');
 const { songPdf } = await load('pdf.js');
@@ -44,6 +49,60 @@ await test('Noten eingeben, Taktgrenze, Ton und Dauer', () => {
   assert.deepEqual(C.notes.map((x) => x.midi), [60, 62, 64, 65, 67]);
   assert.deepEqual(C.notes.map((x) => x.t), [0, 480, 960, 1440, 1920]);
   assert.equal(C.toSec(1920), 2);
+});
+await test('Klaviatur wie gespielt: Dauer wird Notenwert', () => {
+  assert.deepEqual([0.15, 0.5, 1, 1.5, 2, 3, 4, 9].map((q) => Spiel.valueOf(q).join('.')), ['16.0', '8.0', '4.0', '4.1', '2.0', '2.1', '1.0', '1.0']);
+  assert.deepEqual(Spiel.settle(1, 0.8), [4, 0]); // kleine Lücke gehört zur Note
+  assert.deepEqual(Spiel.settle(0.5, 0.1), [8, 0]); // schneller Lauf
+  assert.deepEqual(Spiel.settle(6, 1), [4, 0]); // Denkpause
+  const s = M.newSong('x', { insts: ['piano'], bars: 1 }), sid = s.parts[0].staves[0].id, note = { s: 28, a: 0 };
+  const { cur } = M.stepEnter(s, { mi: 0, sid, idx: 0 }, 2, 1, [note]), was = Spiel.remember(s, cur);
+  Spiel.enter(s, was, [2, 0], [note]); // reicht in einen neuen Takt
+  assert.equal(s.measures.length, 2);
+  Spiel.enter(s, was, [8, 0], [note]); // losgelassen: doch nur eine Achtel
+  assert.equal(s.measures.length, 1);
+  assert.deepEqual(s.measures[0].ev[sid].filter((e) => e.n.length).map((e) => `${e.d}${e.dot}`), ['21', '80']);
+});
+await test('Liedtext wird zu Lauten', () => {
+  const say = (t) => sounds(M.syllables(t)).map((x) => x.ph).join(' ');
+  assert.equal(say('Al-le Vö-gel sind schon da'), 'a lx fO gxl zint Son dA');
+  assert.equal(say('Stil-le Nacht, hei-li-ge Nacht'), 'Sti lx naXt hai lI gx naXt');
+  assert.equal(say('Früh-ling leuch-tet, ich sin-ge'), 'frY liN lcyC txt iC zi Nx');
+  assert.equal(say('glück-lich, Tag, Haus-tür, zwei Spie-le'), 'glyk liC tAk haus tYR tsvai SpI lx');
+  assert.equal(say('Hap-py Birth-day to you'), 'he pI bqs dEi tU jU');
+  assert.equal(say('123 !? –'), '  ');
+});
+await test('Jede Lautverbindung aus den Beispielliedern ist da', () => {
+  for (const s of [birdSong(), choirSong()]) for (const p of phrases(s, M.compile(s))) { const l = '_' + p.notes.map((n) => n.ph).join('').replace(/(.)\1/g, '$1') + '_'; for (let i = 0; i + 1 < l.length; i++) assert.ok(stimme.units.has(l.slice(i, i + 2)), `${l.slice(i, i + 2)} fehlt`); }
+});
+await test('Chor singt den Text: Phrasen, Strophen, geliehener Text, Aah', () => {
+  const s = birdSong();
+  for (const m of s.measures) for (const l of Object.values(m.ev)) assert.equal(M.used(l), M.capacity(m));
+  let C = M.compile(s), P = phrases(s, C);
+  assert.equal(C.notes.filter((n) => n.sung).length, 320);
+  const text = (v) => phrases(s, M.compile(s)).filter((p) => p.voice === v).flatMap((p) => p.notes.map((n) => n.ph)).join(' ');
+  assert.match(text('soprano'), /^a lx fO gxl zint Son dA .* vI zI a lx lus tiC zint /);
+  assert.ok(P.every((p) => p.notes.every((n, i) => n.e > n.s && (!i || n.s >= p.notes[i - 1].e - 0.002))), 'lückenlos und der Reihe nach');
+  const all = text('soprano'), alto = s.parts[1].staves[0].id;
+  for (const m of s.measures) for (const e of m.ev[alto]) delete e.ly;
+  assert.equal(text('alto'), all);
+  s.parts[1].sing = false;
+  assert.equal(M.validate(JSON.parse(JSON.stringify(s))).parts[1].sing, false);
+  C = M.compile(s); P = phrases(s, C);
+  assert.ok(!P.some((p) => p.voice === 'alto') && C.notes.filter((n) => n.part === s.parts[1].id).every((n) => !n.sung));
+  assert.equal(phrases(demoSong(), M.compile(demoSong())).length, 0);
+});
+await test('Gesungene Töne: richtige Höhe, gleichmäßig laut', () => {
+  for (const [v, midi, ph] of [['soprano', 72, 'lA'], ['soprano', 77, 'lI'], ['alto', 65, 'mO'], ['tenor', 57, 'zU'], ['basso', 45, 'naXt'], ['tenor', 60, ''], ['basso', 50, 'pst']]) {
+    const r = sing(stimme, { voice: v, notes: [{ s: 0, e: 1.2, midi, ph, amp: 1 }] }, true), a = Math.round((0.2 - r.from) * RATE), d = r.data.subarray(a, a + 2048);
+    assert.ok(r.data.every(Number.isFinite), 'nur Zahlen');
+    const rms = Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length);
+    assert.ok(rms > 0.02 && rms < 0.1, `${v} ${ph}: Pegel ${rms.toFixed(3)}`);
+    const T = RATE / (440 * 2 ** ((midi - 69) / 12)), corr = (k) => { let x = 0; for (let i = 0; i < 1500; i++) x += d[i] * d[i + k]; return x; };
+    let best = 0, at = 0;
+    for (let k = Math.round(T * 0.7); k < T * 1.4; k++) if (corr(k) > best) { best = corr(k); at = k; }
+    assert.ok(Math.abs(at - T) < T * 0.04 + 1, `${v} ${ph}: Höhe ${at} statt ${T.toFixed(1)}`);
+  }
 });
 await test('Pausen und Akkorde', () => {
   const s = M.newSong('x', { insts: ['violin'], bars: 1 }), sid = s.parts[0].staves[0].id;
