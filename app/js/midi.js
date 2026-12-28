@@ -15,6 +15,9 @@ function track(events) {
   return [77, 84, 114, 107, ...u32(out.length), ...out];
 }
 
+// Klangfarbe der Spieltechniken in General MIDI: Pizzicato, Tremolo, gedämpfte Trompete
+const voiceOf = (inst, tq, gm) => { const s = INSTRUMENTS[inst].fam === 'streicher'; return s && tq === 'pizz' ? 45 : s && tq === 'trem' ? 44 : inst === 'trumpet' && tq === 'sord' ? 59 : gm; };
+
 export function songMidi(song) {
   const C = compile(song), tracks = [];
   const head = [{ t: 0, o: 0, b: txt(3, song.title) }];
@@ -45,7 +48,10 @@ export function songMidi(song) {
     const ev = [{ t: 0, o: 0, b: txt(3, p.name) }, { t: 0, o: 2, b: [176 | c, 7, Math.round(p.vol * 127)] }, { t: 0, o: 2, b: [176 | c, 10, Math.max(0, Math.min(127, Math.round(64 + panOf(p) * 63)))] }, { t: 0, o: 2, b: [176 | c, 91, Math.round(revOf(p) * 127)] }];
     if (port) ev.push({ t: 0, o: -1, b: [255, 33, 1, port] });
     if (!drum) ev.push({ t: 0, o: 1, b: [192 | c, gm] });
+    let sound = gm;
     for (const x of C.notes) if (x.part === p.id) {
+      const g = drum || share ? gm : voiceOf(p.inst, x.tq, gm);
+      if (g !== sound) { sound = g; ev.push({ t: x.t, o: 8.5, b: [192 | c, g] }); }
       const len = x.gate ? Math.max(30, x.dur * x.gate) : x.leg ? x.dur : Math.max(20, x.dur - 8);
       ev.push({ t: x.t, o: 9, b: [144 | c, x.midi, Math.max(1, Math.min(127, Math.round(x.vel * 110 * x.amp ** (x.amp > 1 ? 0.25 : 0.5))))] });
       ev.push({ t: x.t + len, o: 8, b: [128 | c, x.midi, 0] });

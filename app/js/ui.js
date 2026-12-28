@@ -12,6 +12,7 @@ const I = {
   loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>', metro: '<path d="M9 3h6l4 18H5z"/><path d="M12 16 18 6M7 15h10"/>',
   mixer: '<path d="M6 4v16M12 4v16M18 4v16"/><rect class="f" x="3.5" y="13" width="5" height="4" rx="1"/><rect class="f" x="9.5" y="6" width="5" height="4" rx="1"/><rect class="f" x="15.5" y="10" width="5" height="4" rx="1"/>',
   keys: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M9 13v6M15 13v6"/><path class="f" d="M7.5 5h3v8h-3zM13.5 5h3v8h-3z"/>',
+  stage: '<path d="M3 9c0-3 4-5 9-5s9 2 9 5v4c0 3-4 5-9 5s-9-2-9-5z"/><path d="M7 11c1-1.200 3-2 5-2s4 .8 5 2"/><path d="M8 21h8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   edit: '<path d="m4 20 1-4L16 5l3 3L8 19z"/>', more: '<circle class="f" cx="5" cy="12" r="2"/><circle class="f" cx="12" cy="12" r="2"/><circle class="f" cx="19" cy="12" r="2"/>', safe: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
@@ -70,6 +71,7 @@ export const signIcon = (k) => {
   if (DYNS[k]) return icon([['g', DYNS[k][0], 2 - DYNS[k][1] / 2, 0.7, 1]], [-0.2, -1.6, 4.2, 1.9]);
   if (k === '<' || k === '>') return icon([['l', 0.2, k === '<' ? 0 : -0.8, 3.8, k === '<' ? -0.8 : 0, 0.2], ['l', 0.2, k === '<' ? 0 : 0.8, 3.8, k === '<' ? 0.8 : 0, 0.2]], [-0.2, -1.7, 4.2, 1.7]);
   if (k === 'st') return icon([['g', 'noteheadBlack', 1.4, 0, 1], ['g', 'staccUp', 1.8, 1.5, 1.3], ['l', 2.52, -0.1, 2.52, -2.4, 0.13]], [0, -2.5, 4, 1.9]);
+  if (k === 'te') return icon([['g', 'noteheadBlack', 1.4, 0, 1], ['l', 1.4, 1.2, 2.6, 1.2, 0.2], ['l', 2.52, -0.1, 2.52, -2.4, 0.13]], [0, -2.5, 4, 1.9]);
   if (k === 'ac') return icon([['g', 'noteheadBlack', 1.4, 0, 1], ['g', 'accentDown', 1.3, 0.9, 1], ['l', 2.52, -0.1, 2.52, -2.4, 0.13]], [0, -2.5, 4, 1.9]);
   if (k === 'fe') return icon([['g', 'fermataUp', 0.8, 0.7, 1]], [0, -1.7, 4, 1.7]);
   const bar = (a, b, d) => [['l', a, -2, a, 2, 0.5], ['l', b, -2, b, 2, 0.16], ['g', 'dot', d, -0.5, 1], ['g', 'dot', d, 0.5, 1]];

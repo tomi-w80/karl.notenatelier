@@ -3,7 +3,7 @@
 //   ['g', Zeichen, x, y, Größe]  ['l', x1, y1, x2, y2, Stärke]  ['p', [x, y, …]] gefüllte Fläche
 //   ['c', x1, y1, cx1, cy1, cx2, cy2, x2, y2, Dicke] Bogen     ['t', Text, x, y, Größe, Anker, Schrift]
 import G from './glyphs.js';
-import { CLEFS, ENSEMBLES, INSTRUMENTS, allStaves, capacity, drumAt, evTicks, hasArt, isRest, keyAlter, lineOf, newEvent, pairs, playersAt, restsFor, sections, used } from './model.js';
+import { CLEFS, ENSEMBLES, INSTRUMENTS, allStaves, capacity, drumAt, evTicks, hasArt, isRest, keyAlter, lineOf, newEvent, pairs, playersAt, restsFor, sections, techText, used } from './model.js';
 
 const HEAD = 1.18, STEM = 0.12, LINE = 0.11;
 const FLAGS = { 8: 1, 16: 2, 32: 3 };
@@ -224,6 +224,12 @@ function drawArts(v) {
       if (Number.isInteger(y) && y >= 0 && y <= 4) y += dir * 0.5;
       v.cmds.push(['g', 'staccUp', v.x + v.w / 2 - 0.168, y + 0.168, 1]);
     }
+    if (hasArt(v.e, 'te')) {
+      y += dir;
+      if (Number.isInteger(y) && y >= 0 && y <= 4) y += dir * 0.5;
+      const c = v.x + v.w / 2;
+      v.cmds.push(['l', c - 0.6, y, c + 0.6, y, 0.17]);
+    }
     if (hasArt(v.e, 'ac')) {
       y = dir > 0 ? Math.max(4.45, y + 0.75) : Math.min(-0.45, y - 0.75);
       v.cmds.push(['g', dir > 0 ? 'accentDown' : 'accentUp', v.x + v.w / 2 - 0.678, y, 1]);
@@ -259,6 +265,12 @@ function rowMarks(row, spans, S) {
     if (dir > 0) row.y1 = Math.max(row.y1, top + 0.2); else row.y0 = Math.min(row.y0, top - 0.2);
   }
   // Lautstärke steht unter der Zeile, bei Gesang darüber, damit der Text Platz hat
+  // Spieltechnik steht über der Zeile
+  for (const v of evs) if (v.e.tq) {
+    const text = techText(v.e.tq, INSTRUMENTS[row.st.part.inst].fam), w = textWidth(text, 1.7), y = Math.min(-1.2, ...evs.filter((q) => q.x > v.x - 1.5 && q.x < v.x + w + 0.5).map((q) => q.t0 - 0.7));
+    out.push({ id: v.e.id, c: ['t', text, v.x - 0.1, y, 1.7, 'start', 'it'] });
+    row.y0 = Math.min(row.y0, y - 1.5);
+  }
   const sung = evs.some((v) => v.e.ly), dyns = evs.filter((v) => v.e.dyn), pins = part(spans.pins);
   if (dyns.length || pins.length) {
     const near = (v) => dyns.some((d) => Math.abs(d.x - v.x) < 3) || pins.some((s) => s.l.includes(v)), l = evs.filter(near);
@@ -376,6 +388,8 @@ function build(song, parts, staves, spans, items, q) {
   let top = Math.min(0, rows[0].y0);
   const volta = items.some((it) => it.m.vt) ? (top -= 2.5) : null, cast = items.some((it) => it.m.ens) ? (top -= 0.8) : null;
   if (cast !== null) top -= 1.6;
+  const pace = items.some((it) => it.m.tp) ? (top -= 0.8) : null;
+  if (pace !== null) top -= 1.7;
   const gapIn = 3 + (o.gap || 0), gapOut = 4 + (o.gap || 0);
   let y = 0;
   rows[0].y0 = top;
@@ -418,6 +432,11 @@ function build(song, parts, staves, spans, items, q) {
     const E = it.m.ens, who = parts.length > 1 && E.k !== 'tutti' ? song.parts.filter((p) => E.p.includes(p.id)).map((p) => p.name).join(', ') : '';
     S.still.push(['t', ENSEMBLES[E.k][0] + (who ? `: ${who}` : ''), it.M.x + 0.3, rows[0].y + cast, 1.75, 'start', 'bold']);
   }
+  if (pace !== null) for (const it of items) if (it.m.tp) {
+    const tp = it.m.tp, px = it.M.x + 0.3, py = rows[0].y + pace;
+    if (tp.k === 'set') S.still.push(['g', 'metQuarter', px, py, 0.72], ['t', `= ${Math.round(tp.bpm)}`, px + 1.4, py, 1.75, 'start', 'bold']);
+    else S.still.push(['t', { rit: 'rit.', acc: 'accel.', atempo: 'a tempo' }[tp.k], px, py, 1.85, 'start', 'it']);
+  }
   if (volta !== null) items.forEach((it, i) => {
     if (!it.m.vt || (i && items[i - 1].m.vt === it.m.vt && !items[i - 1].m.re)) return;
     let j = i;
@@ -457,7 +476,8 @@ function build(song, parts, staves, spans, items, q) {
     const c = shift(k.c, r.y);
     S.groups.push({ ids: [`~${k.id}`], c: [c] });
     // Trefffläche zum Antippen und Radieren
-    if (c[0] === 'g') S.marks.push({ id: k.id, sid: r.st.id, kind: 'dyn', x0: c[2] - 0.3, x1: c[2] + G[c[1]].a + 0.3, y0: c[3] - 1.7, y1: c[3] + 0.7 });
+    if (c[6] === 'it') S.marks.push({ id: k.id, sid: r.st.id, kind: 'tq', x0: c[2], x1: c[2] + textWidth(c[1], c[4]), y0: c[3] - 1.2, y1: c[3] + 0.3 });
+    else if (c[0] === 'g') S.marks.push({ id: k.id, sid: r.st.id, kind: 'dyn', x0: c[2] - 0.3, x1: c[2] + G[c[1]].a + 0.3, y0: c[3] - 1.7, y1: c[3] + 0.7 });
     else if (c[0] === 'l') S.marks.push({ id: k.id, sid: r.st.id, kind: 'hp', x0: Math.min(c[1], c[3]), x1: Math.max(c[1], c[3]), y0: Math.min(c[2], c[4]) - 0.4, y1: Math.max(c[2], c[4]) + 0.4 });
     else if (c[0] === 'c') { const m = (c[2] + c[8]) / 2 + ((c[4] + c[6]) / 2 - (c[2] + c[8]) / 2) * 0.75; S.marks.push({ id: k.id, sid: r.st.id, kind: 'sl', x0: c[1], x1: c[7], y0: Math.min(c[2], c[8], m) - 0.4, y1: Math.max(c[2], c[8], m) + 0.4 }); }
   }

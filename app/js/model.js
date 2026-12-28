@@ -70,10 +70,22 @@ export const CASTS = [
 export const DYNAMICS = { pp: 0.2, p: 0.36, mp: 0.62, mf: 1, f: 1.5, ff: 2.15 };
 export const DYN_NAME = { pp: 'Pianissimo, sehr leise', p: 'Piano, leise', mp: 'Mezzopiano, halbleise', mf: 'Mezzoforte, halblaut', f: 'Forte, laut', ff: 'Fortissimo, sehr laut' };
 const LEVELS = Object.keys(DYNAMICS);
-export const ARTS = { st: 'Staccato', ac: 'Akzent', fe: 'Fermate' };
+export const ARTS = { st: 'Staccato', te: 'Tenuto', ac: 'Akzent', fe: 'Fermate' };
+// Spieltechnik, gilt ab der Note bis zur nächsten Angabe: e.tq. Welche ein Instrument kann, steht in klang.js (techniques).
+export const TECHS = { norm: 'normal', pizz: 'pizz.', trem: 'trem.', sord: 'con sord.' };
+export const techText = (tq, fam) => (tq === 'norm' ? (fam === 'streicher' ? 'arco' : 'normal') : tq === 'trem' ? ({ holz: 'Flatterzunge', blech: 'Flatterzunge', schlag: 'Wirbel' }[fam] || 'trem.') : TECHS[tq]);
+// Tempowechsel am Takt: m.tp = { k: 'set' | 'rit' | 'acc' | 'atempo', bpm, n: Takte }
+export const TEMPOS = { set: 'Neues Tempo', rit: 'Langsamer werden', acc: 'Schneller werden', atempo: 'Zurück zum Tempo' };
+export const bpmText = (tp) => ({ set: `♩ = ${Math.round(tp.bpm)}`, rit: 'rit.', acc: 'accel.', atempo: 'a tempo' }[tp.k]);
+// Der Dirigent bestimmt, wie frei gespielt wird
+export const STYLES = { streng: ['Genau', 'exakt nach Noten, ohne Schwankungen'], natur: ['Natürlich', 'kleine Unterschiede wie bei echten Spielern'], frei: ['Ausdrucksvoll', 'das Tempo atmet, Phrasen blühen auf, der Schluss wird breiter'] };
+// Chor des Liedes: song.choir = { k: Art, n: Sänger, vow: Vokal ohne Text, br: Atem 0…1, vi: Vibrato 0…1 }
+export const CHOIRS = { konzert: 'Konzertchor', kirche: 'Kirchenchor', kinder: 'Kinderchor', jugend: 'Jugendchor', frauen: 'Frauenchor', maenner: 'Männerchor' };
+export const VOWELS = { a: 'Ah', o: 'Oh', u: 'Uh', e: 'Eh', i: 'Ih', m: 'Summen' };
+export const choirOf = (song) => ({ k: 'konzert', n: 32, vow: 'a', br: 0.5, vi: 0.5, ...song.choir });
 export const ENSEMBLES = { solo: ['Solo', 1], duett: ['Duett', 2], trio: ['Trio', 3], quartett: ['Quartett', 4], tutti: ['Tutti', 0] };
 export const VERSES = 4;
-const START_MARKS = ['dyn', 'hp', 'sl', 'ly'], END_MARKS = ['hpe', 'sle'];
+const START_MARKS = ['dyn', 'hp', 'sl', 'ly', 'tq'], END_MARKS = ['hpe', 'sle'];
 const has = (e, k) => !!e.art?.includes(k);
 export const hasArt = has;
 
@@ -170,12 +182,19 @@ export const newEvent = (d, dot, notes = []) => ({ id: uid(), d, dot: dot ? 1 : 
 export function newSong(title = 'Neues Lied', { insts = ['piano'], bars = 8, ts = [4, 4], ks = 0, tempo = 100 } = {}) {
   const now = Date.now();
   const s = {
-    app: 'karls-notenatelier', v: 4, id: uid(), title, composer: '', tempo, created: now, modified: now,
+    app: 'karls-notenatelier', v: 5, id: uid(), title, composer: '', tempo, created: now, modified: now,
     parts: numberNames(insts.map((i) => newPart(i))),
     measures: Array.from({ length: bars }, () => newMeasure(ts, ks)),
   };
+  groupStrings(s);
   s.measures[0].sec = { name: 'Intro' };
   return s;
+}
+
+// In großen Besetzungen spielen Streicher als Gruppe, im Quartett jeder für sich
+export function groupStrings(song, ids) {
+  const winds = song.parts.filter((p) => ['holz', 'blech', 'schlag'].includes(INSTRUMENTS[p.inst].fam)).length, low = song.parts.some((p) => p.inst === 'contrabass');
+  if (winds >= 3 || low) for (const p of song.parts) if (INSTRUMENTS[p.inst].fam === 'streicher' && (!ids || ids.has(p.id))) p.grp = true;
 }
 
 // Gleiche Instrumente durchzählen: Violine 1, Violine 2
@@ -196,6 +215,7 @@ export function removePart(song, id) {
 export const partHasNotes = (song, p) => song.measures.some((m) => p.staves.some((s) => m.ev[s.id]?.some((e) => e.n.length)));
 
 export const allStaves = (song) => song.parts.flatMap((p) => p.staves.map((st, i) => ({ ...st, part: p, index: i })));
+export const partOfStaff = (song, sid) => song.parts.find((p) => p.staves.some((s) => s.id === sid));
 export const staffById = (song, sid) => allStaves(song).find((s) => s.id === sid);
 export const voice = (m, sid) => (m.ev[sid] ??= []);
 
@@ -482,6 +502,8 @@ export function validate(o) {
   const id = (v) => (/^[\w-]{1,40}$/.test(v) ? v : uid());
   const parts = o.parts.filter((p) => INSTRUMENTS[p?.inst]).map((p) => ({
     id: id(p.id), inst: p.inst, name: str(p.name, INSTRUMENTS[p.inst].name, 60), vol: num(p.vol, 0, 1, 0.8), mute: !!p.mute, solo: !!p.solo, ...(p.sing === false ? { sing: false } : {}),
+    ...(p.grp ? { grp: true } : {}), ...(p.vib === false ? { vib: false } : {}), ...(Object.hasOwn(VOWELS, p.vow ?? '') ? { vow: p.vow } : {}),
+    ...(Number.isFinite(p.dep) ? { dep: num(p.dep, 0, 1, 0) } : {}), ...(Number.isFinite(p.lo) ? { lo: num(p.lo, -1, 1, 0) } : {}), ...(Number.isFinite(p.hi) ? { hi: num(p.hi, -1, 1, 0) } : {}),
     ...(Number.isFinite(p.pan) ? { pan: num(p.pan, -1, 1, 0) } : {}), ...(Number.isFinite(p.rev) ? { rev: num(p.rev, 0, 1, 0.2) } : {}),
     staves: (Array.isArray(p.staves) ? p.staves : []).filter((s) => CLEFS[s?.clef]).slice(0, 2).map((s) => ({ id: id(s.id), clef: s.clef })),
   })).filter((p) => p.staves.length);
@@ -491,6 +513,7 @@ export function validate(o) {
     const ts = Array.isArray(m.ts) && [2, 4, 8, 16].includes(m.ts[1]) ? [Math.round(num(m.ts[0], 1, 16, 4)), m.ts[1]] : [4, 4];
     const out = { id: id(m.id), ts, ks: Math.round(num(m.ks, -7, 7, 0)), ev: {} };
     if (m.sec) { out.sec = { name: str(m.sec.name, 'Teil', 60) }; if (m.sec.tempo) out.sec.tempo = num(m.sec.tempo, 20, 300, 100); }
+    if (Object.hasOwn(TEMPOS, m.tp?.k ?? '')) out.tp = { k: m.tp.k, ...(m.tp.k === 'atempo' ? {} : { bpm: num(m.tp.bpm, 20, 300, 100) }), ...(m.tp.k === 'rit' || m.tp.k === 'acc' ? { n: Math.round(num(m.tp.n, 1, 32, 2)) } : {}) };
     if (m.rs) out.rs = true;
     if (m.re) out.re = Math.round(num(m.re, 2, 8, 2));
     if (m.vt) out.vt = m.vt === 2 ? 2 : 1;
@@ -514,6 +537,7 @@ export function validate(o) {
   function marks(e) {
     const r = {};
     if (Object.hasOwn(DYNAMICS, e.dyn ?? '')) r.dyn = e.dyn;
+    if (Object.hasOwn(TECHS, e.tq ?? '')) r.tq = e.tq;
     if (e.hp === '<' || e.hp === '>') r.hp = e.hp;
     for (const k of ['hpe', 'sl', 'sle']) if (e[k]) r[k] = true;
     const art = Array.isArray(e.art) ? Object.keys(ARTS).filter((k) => e.art.includes(k)) : [];
@@ -523,9 +547,15 @@ export function validate(o) {
   }
   if (!measures.length) measures.push(newMeasure());
   if (!measures[0].sec) measures[0].sec = { name: 'Teil 1' };
+  const extra = {};
+  if (typeof o.room === 'string' && /^[a-z]{2,12}$/.test(o.room)) extra.room = o.room;
+  if (Number.isFinite(o.wet)) extra.wet = num(o.wet, 0, 1, 0.5);
+  if (Number.isFinite(o.vol)) extra.vol = num(o.vol, 0, 1.5, 1);
+  if (Object.hasOwn(STYLES, o.style ?? '')) extra.style = o.style;
+  if (o.choir && typeof o.choir === 'object') { const c = o.choir; extra.choir = { k: Object.hasOwn(CHOIRS, c.k ?? '') ? c.k : 'konzert', n: Math.round(num(c.n, 4, 100, 32)), vow: Object.hasOwn(VOWELS, c.vow ?? '') ? c.vow : 'a', br: num(c.br, 0, 1, 0.5), vi: num(c.vi, 0, 1, 0.5) }; }
   return {
-    app: 'karls-notenatelier', v: 4, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
-    tempo: num(o.tempo, 20, 300, 100), created: num(o.created, 0, 1e14, Date.now()), modified: num(o.modified, 0, 1e14, Date.now()), parts, measures,
+    app: 'karls-notenatelier', v: 5, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
+    tempo: num(o.tempo, 20, 300, 100), created: num(o.created, 0, 1e14, Date.now()), modified: num(o.modified, 0, 1e14, Date.now()), ...extra, parts, measures,
   };
 }
 
@@ -693,14 +723,67 @@ function curveAt(pts, t) {
   return pts[a][1] + ((t - pts[a][0]) / (n[0] - pts[a][0])) * (n[1] - pts[a][1]);
 }
 
+// ---------- Spielen wie Menschen ----------
+// Nummeriert die Noten je Stimme, lässt Bläser atmen und verteilt kleine Unterschiede. Immer gleich für dasselbe Lied.
+const WINDS = new Set(['holz', 'blech']);
+function perform(song, notes, order, at, exact, free) {
+  const bars = new Set(at);
+  song.parts.forEach((part, pi) => {
+    const l = notes.filter((n) => n.part === part.id), wind = WINDS.has(INSTRUMENTS[part.inst].fam), sing = INSTRUMENTS[part.inst].bank === 'choir', low = Math.min(...l.map((n) => n.midi)), span = Math.max(8, Math.max(...l.map((n) => n.midi)) - low);
+    let since = 0, end = -9;
+    l.forEach((n, i) => {
+      n.i = i + pi * 7;
+      if (part.grp) n.grp = true;
+      if (part.vib === false) n.vib = false;
+      if (wind) {
+        if (n.s - end > 0.18) since = n.s;
+        end = Math.max(end, n.e);
+        const next = l.slice(i + 1, i + 8).find((x) => x.t > n.t), held = n.e - since, bar = bars.has(n.t + n.dur);
+        if (next && next.s - n.e < 0.18 && !n.leg && ((held > 4.2 && bar) || held > 7.5) && n.e - n.s > 0.24) { n.breath = Math.min(0.24, (n.e - n.s) * 0.3); since = next.s; }
+      }
+      if (exact || sing) return;
+      const drum = part.inst === 'drums', late = noise(i, pi) * (drum ? 0.003 : free ? 0.012 : 0.007), up = 1 + noise(pi, i) * 0.05 + ((n.midi - low) / span - 0.5) * (free ? 0.16 : 0.07);
+      n.s = Math.max(0, n.s + late);
+      if (!drum) n.hum = up;
+    });
+  });
+}
+
 // ---------- Für die Wiedergabe übersetzen ----------
 // Zeiten laufen so, wie das Lied klingt: Wiederholungen sind ausgeschrieben. order[i] = Takt, at[i] = Beginn.
 // starts[mi] = erster Einsatz des Takts mi.
 const HOLD = 0.5; // Fermate: halbes Tempo, also doppelt so lang
+// Tempo je Takt am Anfang und am Ende: Abschnitte, Tempowechsel, allmähliches Langsamer- und Schnellerwerden
+export function tempoMap(song) {
+  let now = song.tempo, home = song.tempo, ramp = null;
+  return song.measures.map((m, i) => {
+    if (m.sec) { now = home = m.sec.tempo || song.tempo; ramp = null; }
+    if (m.tp) {
+      ramp = null;
+      if (m.tp.k === 'set') now = home = m.tp.bpm;
+      else if (m.tp.k === 'atempo') now = home;
+      else ramp = { from: now, to: m.tp.bpm, n: m.tp.n, i };
+    } else if (!m.sec && i === 0) now = song.tempo;
+    if (!ramp) return [now, now];
+    const at = (k) => ramp.from + (ramp.to - ramp.from) * Math.min(1, k / ramp.n), r = [at(i - ramp.i), at(i - ramp.i + 1)];
+    now = r[1];
+    if (i - ramp.i + 1 >= ramp.n) ramp = null;
+    return r;
+  });
+}
+// Ausdrucksvoller Dirigent: Das Tempo geht in der Mitte einer Phrase (4 Takte) etwas voran und gibt am Ende nach
+function sway(song, mi, x, last) {
+  let a = mi, b = mi + 1;
+  while (a > 0 && !song.measures[a].sec) a--;
+  while (b < song.measures.length && !song.measures[b].sec) b++;
+  const k = (mi - a) % 4, len = Math.min(4, b - (mi - k)), p = (k + x) / len;
+  if (last) return 1 - 0.3 * x;
+  return 1 + 0.035 * Math.sin(Math.PI * p) - (p > 0.86 ? ((p - 0.86) / 0.14) * 0.085 : 0);
+}
+const noise = (a, b) => { let h = Math.imul(a + 11, 0x9e3779b1) ^ Math.imul(b + 5, 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1; };
 export function compile(song) {
   const order = playOrder(song), at = [], starts = song.measures.map(() => -1), len = song.measures.length;
-  let bpm = null;
-  const bpms = song.measures.map((m) => (bpm = m.sec ? m.sec.tempo || song.tempo : bpm ?? song.tempo));
+  const bpms = tempoMap(song), free = song.style === 'frei', exact = song.style === 'streng';
   // Fermaten: Haltestellen je Takt, für alle Stimmen gemeinsam
   const holds = song.measures.map((m) => {
     const l = [];
@@ -715,8 +798,15 @@ export function compile(song) {
   for (const mi of order) {
     at.push(t);
     if (starts[mi] < 0) starts[mi] = t;
-    tempo(t, bpms[mi]);
-    for (const [a, b] of holds[mi]) { tempo(t + a, bpms[mi] * HOLD); if (b < capacity(song.measures[mi])) tempo(t + b, bpms[mi]); }
+    const cap = capacity(song.measures[mi]), [b0, b1] = bpms[mi], cuts = new Set([0]), H = holds[mi];
+    if (b0 !== b1 || free) for (let x = 0; x < cap; x += 240) cuts.add(x);
+    for (const [a, b] of H) { cuts.add(a); if (b < cap) cuts.add(b); }
+    for (const x of [...cuts].sort((a, b) => a - b)) {
+      let v = b0 + (b1 - b0) * Math.min(1, (x + (b0 === b1 ? 0 : 120)) / cap);
+      if (free) v *= sway(song, mi, x / cap, order.indexOf(mi, at.length) < 0 && at.length === order.length);
+      if (H.some(([a, b]) => x >= a && x < b)) v *= HOLD;
+      tempo(t + x, v);
+    }
     t += capacity(song.measures[mi]);
   }
   const total = t;
@@ -732,17 +822,17 @@ export function compile(song) {
   const flat = [];
   let f = 0;
   for (const m of song.measures) { flat.push(f); f += capacity(m); }
-  const curves = {}, slurs = {};
+  const curves = {}, slurs = {}, how = {};
   for (const p of song.parts) {
-    const own = p.staves.map((st) => { const line = lineOf(song, st.id), s = new Map(); for (const [a, b] of pairs(line, 'sl')) for (let i = a; i < b; i++) s.set(line[i].e.id, true); slurs[st.id] = s; return dynCurve(line, flat); });
+    const own = p.staves.map((st) => { const line = lineOf(song, st.id), s = new Map(); for (const [a, b] of pairs(line, 'sl')) for (let i = a; i < b; i++) s.set(line[i].e.id, true); slurs[st.id] = s; let q = null; how[st.id] = new Map(); for (const { e } of line) { if (e.tq) q = e.tq === 'norm' ? null : e.tq; if (q) how[st.id].set(e.id, q); } return dynCurve(line, flat); });
     // Ein Zeichen in einer Hand gilt für beide, solange die andere keine eigenen hat
     p.staves.forEach((st, i) => { curves[st.id] = own[i].length ? own[i] : own.find((c) => c.length) || []; });
   }
 
   const notes = [], spans = [], quiet = song.measures.map((_, mi) => playersAt(song, mi));
   for (const st of allStaves(song)) {
-    const curve = curves[st.id], slur = slurs[st.id];
-    let open = [];
+    const curve = curves[st.id], slur = slurs[st.id], tqs = how[st.id];
+    let open = [], bound = -1;
     const passes = song.measures.map(() => 0);
     order.forEach((mi, k) => {
       const m = song.measures[mi], pass = passes[mi]++;
@@ -756,15 +846,20 @@ export function compile(song) {
           let o = open.find((x) => x.midi === midi && x.t + x.dur === p);
           if (o) o.dur += ticks;
           else {
-            notes.push(o = { t: p, dur: ticks, midi, part: st.part.id, vel: inBar === 0 ? 0.92 : inBar % 480 === 0 ? 0.84 : 0.76, amp: curve.length ? curveAt(curve, score) : 1, score });
-            if (e.ly) Object.assign(o, { ly: e.ly, sid: st.id, mi, pass });
+            notes.push(o = { t: p, dur: ticks, midi, part: st.part.id, vel: inBar === 0 ? 0.92 : inBar % 480 === 0 ? 0.84 : 0.76, amp: curve.length ? curveAt(curve, score) : 1, score, mi });
+            if (e.ly) Object.assign(o, { ly: e.ly, sid: st.id, pass });
             if (has(e, 'ac')) { o.amp *= 1.45; o.vel = Math.min(1, o.vel + 0.08); }
-            if (has(e, 'st')) o.gate = 0.45;
+            if (has(e, 'st')) o.gate = has(e, 'te') ? 0.75 : 0.45;
+            else if (has(e, 'te')) { o.ten = true; o.amp *= 1.06; }
+            if (has(e, 'ac')) o.ac = true;
+            if (tqs.has(e.id)) o.tq = tqs.get(e.id);
+            if (bound === p) o.pre = true;
           }
           if (curve.length) o.last = score + ticks;
           o.leg = slur.has(e.id);
           if (n.t) next.push(o);
         }
+        if (e.n.length) bound = slur.has(e.id) ? p + ticks : -1;
         open = next;
         p += ticks;
       }
@@ -778,6 +873,7 @@ export function compile(song) {
   }
   for (const o of notes) { delete o.score; delete o.last; if (!o.leg) delete o.leg; o.s = toSec(o.t); o.e = toSec(o.t + o.dur); }
   notes.sort((a, b) => a.t - b.t);
+  perform(song, notes, order, at, exact, free);
   spans.sort((a, b) => a.t - b.t);
   const beats = [];
   order.forEach((mi, k) => { const m = song.measures[mi], step = 1920 / m.ts[1]; for (let i = 0; i < m.ts[0]; i++) beats.push({ t: at[k] + i * step, strong: i === 0 }); });
