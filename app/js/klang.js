@@ -36,7 +36,7 @@ const strength = (amp) => Math.max(0, Math.min(1, 0.08 + (0.84 * (Math.log(Math.
 const banks = {}; // name → { tech, raw, sr } oder ein laufendes Laden
 let used = 0;
 const decoders = {};
-const decoder = (sr) => (decoders[sr] ??= (() => { const O = window.OfflineAudioContext || window.webkitOfflineAudioContext; try { return new O(1, 1, sr); } catch { return new O(1, 1, 44100); } })());
+export const decoder = (sr) => (decoders[sr] ??= (() => { const O = window.OfflineAudioContext || window.webkitOfflineAudioContext; try { return new O(1, 1, sr); } catch { return new O(1, 1, 44100); } })());
 export function loadBank(name) {
   if (name === 'synth' || name === 'choir') return Promise.resolve(null);
   const b = (banks[name] ??= {});

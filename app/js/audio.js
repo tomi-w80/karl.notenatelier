@@ -1,6 +1,7 @@
 // Klang: aufgenommene Instrumente abspielen, Wiedergabe steuern, WAV berechnen.
 import { INSTRUMENTS, compile } from './model.js';
-import { Choir, LEAD, phrases, willSing } from './chor.js';
+import { Choir, LEAD, isChoir, phrases, willSing } from './chor.js';
+import { RATE } from './singen.js';
 import { SOUND, bankOf, loadBank, prepare, tone } from './klang.js';
 import { ROOM, ROOMS, impulse } from './raum.js';
 
@@ -17,7 +18,7 @@ const lenOf = (n) => Math.max(0.05, n.e - n.s);
 export async function loadFor(song, C = compile(song)) {
   const by = new Map(song.parts.map((p) => [p.id, { bank: bankOf(p), notes: [] }]));
   for (const n of C.notes) by.get(n.part)?.notes.push({ ...n, len: lenOf(n) });
-  await Promise.all([prepare([...by.values()]), willSing(song) ? choir.load().catch((e) => console.warn(e)) : null]);
+  await Promise.all([prepare([...by.values()]), willSing(song) ? choir.load(song).catch((e) => console.warn(e)) : null]);
 }
 export const loadInstrument = (inst) => loadBank(bankOf({ inst }));
 
@@ -78,9 +79,9 @@ function sound(ctx, mix, C, bank, n, when) {
   return tone(ctx, mix.chan(n.part), bank, n.env ? { ...n, env: n.env.map(([t, a]) => [C.toSec(n.t + t) - n.s, a]) } : n, when, dur);
 }
 // Eine gesungene Phrase abspielen. when: Zeitpunkt des ersten Tons, auch schon vorbei (dann mitten hinein)
-const SING_GAIN = 1.2;
+const SING_GAIN = 0.8;
 function chant(ctx, dest, x, when, stop = Infinity) {
-  if (!x.buf || x.ctx !== ctx) { x.buf = ctx.createBuffer(2, x.data[0].length, 22050); x.data.forEach((d, i) => x.buf.getChannelData(i).set(d)); x.ctx = ctx; }
+  if (!x.buf || x.ctx !== ctx) { x.buf = ctx.createBuffer(2, x.data[0].length, RATE); x.data.forEach((d, i) => x.buf.getChannelData(i).set(d)); x.ctx = ctx; }
   const b = ctx.createBufferSource(), g = ctx.createGain(), start = when + x.from, now = Math.max(ctx.currentTime, 0), late = Math.max(0, now - start);
   if (late >= x.buf.duration || stop <= now) return null;
   b.buffer = x.buf; b.connect(g); g.connect(dest);
@@ -128,10 +129,11 @@ export class Player {
     if (this.hold != null) this.hold = this.tick;
     else if (this.playing) { this.anchor(this.tick, true); this.resing(); }
   }
-  // ---- Chor mit Liedtext ----
+  // ---- Chor ----
   findPhrases() {
-    if (choir.state !== 'an' && willSing(this.song)) choir.load().then(() => this.findPhrases()).catch(() => {});
-    this.sung = choir.state === 'an' ? phrases(this.song, this.C) : []; clearTimeout(this.early); if (this.sung.length && !this.playing) this.early = setTimeout(() => this.ahead(this.C.toSec(this.tick), 25), 700);
+    const on = willSing(this.song), ok = on && choir.ready(this.song);
+    if (on && !ok) choir.load(this.song).then(() => this.findPhrases()).catch(() => {});
+    this.sung = ok ? phrases(this.song, this.C) : []; clearTimeout(this.early); if (this.sung.length && !this.playing) this.early = setTimeout(() => this.ahead(this.C.toSec(this.tick), 25), 700);
   }
   // Phrasen berechnen lassen, die in den nächsten Sekunden gebraucht werden
   ahead(sec, span) { return choir.need(this.sung.filter((p) => p.e > sec && p.s < sec + span)); }
@@ -185,7 +187,7 @@ export class Player {
     if (tick >= this.C.total - 1) tick = r ? r.a : 0;
     this.stopVoices();
     this.mix.set(this.song, true);
-    if (choir.state === 'an' && !this.sung.length) this.findPhrases();
+    if (!this.sung.length && willSing(this.song)) { await choir.load(this.song).catch((e) => console.warn(e)); if (this.starting !== mark) return; this.findPhrases(); }
     clearTimeout(this.early);
     if (this.sung.length) { // auf den Anfang kurz warten, der Rest wird unterwegs fertig
       clearInterval(this.timer);
@@ -264,6 +266,12 @@ export class Player {
   async note(part, midi, dur = 0.5) {
     await this.wake();
     this.mix.set(this.song);
+    if (isChoir(part)) {
+      await choir.load(this.song);
+      const x = await choir.tone(this.song, part, midi, dur === Infinity ? 5 : dur), t = this.ctx.currentTime + 0.01, v = x && chant(this.ctx, this.mix.chan(part.id), x, t - x.from);
+      if (v) v.stop = (at) => v.fade(Math.max(at, t + 0.12));
+      return v;
+    }
     const bank = bankOf(part), n = { midi, amp: 1, vel: 0.85, i: (this.count = (this.count || 0) + 1), grp: part.grp, vib: part.vib };
     await prepare([{ bank, notes: [{ ...n, len: dur === Infinity ? 1 : dur }] }]);
     return tone(this.ctx, this.mix.chan(part.id), bank, n, this.ctx.currentTime, dur);
@@ -275,7 +283,7 @@ export class Player {
 async function renderSong(song, progress) {
   const C = compile(song);
   await loadFor(song, C);
-  const choral = choir.state === 'an' ? phrases(song, C) : [], pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 1.2 + Math.min(7, ROOMS[song.room || ROOM]?.t[1] ?? 2)) * rate);
+  const choral = phrases(song, C), pre = choral.length ? LEAD : 0.05, rate = 44100, length = Math.ceil((C.seconds + 1.2 + Math.min(7, ROOMS[song.room || ROOM]?.t[1] ?? 2)) * rate);
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, length, rate), mix = mixer(ctx);
   mix.set(song, true);
   const inst = Object.fromEntries(song.parts.map((p) => [p.id, bankOf(p)]));

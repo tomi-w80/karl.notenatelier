@@ -846,8 +846,8 @@ export function compile(song) {
           let o = open.find((x) => x.midi === midi && x.t + x.dur === p);
           if (o) o.dur += ticks;
           else {
-            notes.push(o = { t: p, dur: ticks, midi, part: st.part.id, vel: inBar === 0 ? 0.92 : inBar % 480 === 0 ? 0.84 : 0.76, amp: curve.length ? curveAt(curve, score) : 1, score });
-            if (e.ly) Object.assign(o, { ly: e.ly, sid: st.id, mi, pass });
+            notes.push(o = { t: p, dur: ticks, midi, part: st.part.id, vel: inBar === 0 ? 0.92 : inBar % 480 === 0 ? 0.84 : 0.76, amp: curve.length ? curveAt(curve, score) : 1, score, mi });
+            if (e.ly) Object.assign(o, { ly: e.ly, sid: st.id, pass });
             if (has(e, 'ac')) { o.amp *= 1.45; o.vel = Math.min(1, o.vel + 0.08); }
             if (has(e, 'st')) o.gate = has(e, 'te') ? 0.75 : 0.45;
             else if (has(e, 'te')) { o.ten = true; o.amp *= 1.06; }

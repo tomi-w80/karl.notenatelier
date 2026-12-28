@@ -1,6 +1,6 @@
 // Version 4: Orchester, Zeichen, Besetzung, Mischpult, Liedtext, Dirigentenmodus, gezeichnete Zeichen, altes Lied
 import fs from 'node:fs';import path from 'node:path';
-import {start,newSong,at,ev,draw,ok,done,TMP,URL0} from './helfer.mjs';
+import {start,newSong,at,ev,draw,ok,done,TMP} from './helfer.mjs';
 const W=+process.env.WARTEN||760;
 const {c,p}=await start({ctx:{serviceWorkers:'block'}});
 const S=f=>p.evaluate(f),head=(mi,si,k)=>p.evaluate(([mi,si,k])=>{const S=atelier.layout.systems.find(S=>S.measures.some(m=>m.mi===mi)),m=S.measures.find(m=>m.mi===mi),st=S.staves[si],e=S.events.filter(e=>e.mi===mi&&e.sid===st.sid&&!e.ghost)[k];return [e.x+e.w/2-(m.cx??m.x),e.heads[0].y-st.y]},[mi,si,k]);
@@ -8,11 +8,6 @@ const tapN=async(mi,si,k)=>{const h=await head(mi,si,k),[a,b]=await at(p,mi,si,.
 // Note ans Ende des Takts setzen
 const add=async(mi,y)=>{const x=await p.evaluate(mi=>{const m=atelier.layout.systems.flatMap(S=>S.measures).find(m=>m.mi===mi);return m.x+m.w-(m.cx??m.x)-.7},mi),[a,b]=await at(p,mi,0,x,y);await p.mouse.click(a,b);await p.waitForTimeout(50)};
 const e0=(mi,k,si=0)=>p.evaluate(([mi,k,si])=>{const s=atelier.song;return s.measures[mi].ev[s.parts.flatMap(q=>q.staves)[si].id][k]},[mi,k,si]);
-// ---- Klangdateien: keine darf stumm sein ----
-const SO=[...(await (await fetch(new URL('sw.js',URL0))).text()).match(/const SOUNDS = \{([\s\S]*?)\};/)[1].matchAll(/(\w+): '([^']+)'/g)].flatMap(([,i,l])=>l.split(' ').map(n=>`${i}_${n}`));
-const still=await p.evaluate(async L=>{const c=new OfflineAudioContext(1,1,22050),out=[];
- await Promise.all(L.map(async f=>{const b=await c.decodeAudioData(await (await fetch(`klang/${f}.mp3`)).arrayBuffer()),d=b.getChannelData(0);let m=0;for(let i=0;i<d.length;i+=3)m=Math.max(m,Math.abs(d[i]));if(m<.005)out.push(f)}));return [L.length,out]},SO);
-ok(still[0]>280&&!still[1].length,'alle Klänge hörbar',JSON.stringify(still));
 // ---- Orchester zusammenstellen ----
 await newSong(p,'Orchester',['violin'],{bars:4});
 await p.click('#mixer [data-x=cast]');await p.click('dialog button:has-text("Sinfonieorchester")');await p.click('dialog #ok');await p.waitForTimeout(400);

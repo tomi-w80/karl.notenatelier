@@ -293,13 +293,24 @@ dialog::backdrop { background: #0a2d34b0; }
 .slide input[type='range']::-moz-range-track { background: #c3d3d2; } .slide input[type='range']::-moz-range-progress { background: var(--case); }
 .slide output { text-align: right; font-variant-numeric: tabular-nums; }
 .note { font-size: 14px; color: var(--ink-soft); }
-.podium { position: relative; height: min(46vh, 400px); margin-bottom: 14px; border-radius: 50% 50% 14px 14px / 62% 62% 14px 14px; background: linear-gradient(#c79b62, #dcb67f); overflow: hidden; touch-action: none; }
-.podium .arc { position: absolute; left: 50%; bottom: -34%; width: 58%; height: 88%; transform: translateX(-50%); border: 1.5px solid #0a2d3430; border-radius: 50%; }
-.podium .arc + .arc { width: 88%; height: 112%; } .podium .arc + .arc + .arc { width: 116%; height: 134%; }
-.seat { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 1px; min-width: 54px; max-width: 92px; padding: 5px 7px 4px; border: 0; border-radius: 12px; background: var(--case); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.15; touch-action: none; cursor: grab; box-shadow: 0 2px 6px #0a2d3455; }
+.podium { position: relative; height: clamp(250px, 46vh, 430px); margin-bottom: 10px; border-radius: 14px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.podium .wall { position: absolute; inset: 0 0 auto; width: 100%; height: 38%; }
+.podium .floor { position: absolute; inset: 36% 0 0; }
+.podium .line { fill: none; stroke: #e3b550; stroke-width: 1.6; } .podium .gold { fill: #e3b550; }
+.podium[data-room='studio'] { --w1: #2b2f38; --w2: #3a4049; --w3: #484f5a; --g: #8fb6c4; --f1: #7a7f88; --f2: #a2a7ae; }
+.podium[data-room='saal'] { --w1: #5b3a20; --w2: #8a5a33; --w3: #96653c; --g: #f3dfb0; --f1: #b98a52; --f2: #dcb67f; }
+.podium[data-room='oper'] { --w1: #6d1020; --w2: #8f1a2d; --w3: #a32538; --g: #f3dfb0; --f1: #6b4630; --f2: #a77650; }
+.podium[data-room='kirche'] { --w1: #cfc6b4; --w2: #e6dfd0; --w3: #d6cdbb; --g: #7fb3c9; --f1: #a89d8a; --f2: #cabfa9; }
+.podium[data-room='dom'] { --w1: #6d6a70; --w2: #8b888d; --w3: #757279; --g: #5a7fc0; --f1: #67646a; --f2: #9b989d; }
+.wall { background: var(--w2); } .wall .w1 { fill: var(--w1); } .wall .w2 { fill: var(--w2); } .wall .w3 { fill: var(--w3); } .wall .glass { fill: var(--g); }
+.floor { background: linear-gradient(var(--f1), var(--f2)); }
+.seat { position: absolute; transform: translate(-50%, -50%) scale(var(--k, 1)); display: grid; justify-items: center; gap: 1px; min-width: 54px; max-width: 92px; padding: 5px 7px 4px; border: 0; border-radius: 12px; background: var(--case); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.15; touch-action: none; cursor: grab; box-shadow: 0 3px 7px #0007; }
 .seat .inst { width: 26px; height: 26px; color: var(--brass); } .seat span { max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.seat.move { cursor: grabbing; z-index: 2; box-shadow: 0 8px 20px #0a2d3488; }
-.crowd { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 13px; color: #0a2d34; pointer-events: none; }
+@media (max-width: 560px) { .seat { min-width: 40px; padding: 5px; } .seat:not(.sel) span { display: none; } }
+.seat.sel { background: var(--brass); color: var(--case-3); } .seat.sel .inst { color: var(--case-3); }
+.seat.move { cursor: grabbing; box-shadow: 0 10px 22px #0009; }
+.onstage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; margin-bottom: 14px; }
+.onstage .btn { padding: 0 12px; } .onstage .inst { width: 24px; height: 24px; }
 .field textarea { padding: 10px 12px; border: 1.5px solid #9fb7b6; border-radius: var(--r); background: #fff; font: 500 17px/1.5 OldStandard, Georgia, serif; width: 100%; resize: vertical; user-select: text; }
 .songs { display: grid; gap: 10px; }
 .song { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 12px 12px 12px 18px; border-radius: 14px; background: #fff; }

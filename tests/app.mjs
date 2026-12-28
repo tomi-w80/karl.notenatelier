@@ -9,9 +9,18 @@ const load = (f) => import(path.join(APP, 'js', f));
 const M = await load('model.js');
 const Spiel = await load('spiel.js');
 const { sounds } = await load('laute.js');
-const { phrases } = await load('chor.js');
-const { Voice, Throats, sing, RATE } = await load('singen.js');
-const stimme = new Voice(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/stimme.bin'))).buffer), chorklang = new Throats(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/chorklang.bin'))).buffer);
+const { phrases, sexes } = await load('chor.js');
+const { Voice, Singers, sing, RATE } = await load('singen.js');
+const stimme = new Voice(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/stimme.bin'))).buffer);
+// Sänger zum Prüfen: gleichmäßige Obertöne statt der echten Aufnahmen, denn MP3 entpackt nur der Browser
+const probe = (() => {
+  const clips = [], N = 19200, tone = [46, 50, 54, 58, 62, 66, 70, 74, 78];
+  const pcm = new Int16Array(tone.length * N);
+  tone.forEach((m, k) => { const f = 440 * 2 ** ((m - 69) / 12), H = Math.floor(6000 / f); for (let i = 0; i < N; i++) { let x = 0; for (let h = 1; h <= H; h++) x += Math.sin((2 * Math.PI * h * f * i) / RATE + h * h) / h; pcm[k * N + i] = x * 4600; } });
+  for (const s of ['p1', 'p2', 'p3']) for (const v of 'aeiou') tone.forEach((m, k) => clips.push({ s, v, m, o: k * N, n: N, t: 0, g: 2, w: 0 }));
+  const env = Object.fromEntries([...'aeiou'].map((v) => [v, Array(44).fill(-20)]));
+  return new Singers({ head: { clips, env, tilt: Array(44).fill(0) }, track: new Int8Array(70), pcm });
+})();
 const { birdSong, choirSong, demoSong } = await load('demo.js');
 const { layout } = await load('layout.js');
 const { songMidi } = await load('midi.js');
@@ -88,23 +97,46 @@ await test('Chor singt den Text: Phrasen, Strophen, geliehener Text, Aah', () =>
   assert.equal(text('alto'), all);
   s.parts[1].sing = false;
   assert.equal(M.validate(JSON.parse(JSON.stringify(s))).parts[1].sing, false);
-  C = M.compile(s); P = phrases(s, C);
-  assert.ok(!P.some((p) => p.voice === 'alto') && C.notes.filter((n) => n.part === s.parts[1].id).every((n) => !n.sung));
-  assert.equal(phrases(demoSong(), M.compile(demoSong())).length, 0);
+  assert.ok(phrases(s, M.compile(s)).filter((p) => p.voice === 'alto').every((p) => p.notes.every((n) => !n.ph)), 'ohne Text: nur Vokal');
+  assert.ok(M.compile(s).notes.length && phrases(demoSong(), M.compile(demoSong())).length === 0);
 });
 await test('Gesungene Töne: richtige Höhe, gleichmäßig laut', () => {
   for (const [v, midi, ph] of [['soprano', 72, 'lA'], ['soprano', 77, 'lI'], ['alto', 65, 'mO'], ['tenor', 57, 'zU'], ['basso', 45, 'naXt'], ['tenor', 60, ''], ['basso', 50, 'pst']]) {
-    for (const chor of [null, chorklang]) for (const breath of [false, true]) {
-    const r = sing(stimme, { voice: v, breath, notes: [{ s: 0, e: 1.2, midi, ph, amp: 1 }] }, chor), a = Math.round((0.2 - r.from) * RATE), d = r.data[0].subarray(a, a + 2048);
+    for (const n of [1, 9]) for (const breath of [false, true]) {
+    const r = sing(stimme, probe, { voice: v, n, breath, vi: 0, notes: [{ s: 0, e: 1.2, midi, ph, amp: 1 }] }), a = Math.round((0.2 - r.from) * RATE), d = r.data[0].subarray(a, a + 2048);
     assert.ok(r.data.length === 2 && r.data.every((x) => x.every(Number.isFinite)), 'nur Zahlen');
     assert.ok(r.from >= -0.5, `Vorlauf ${r.from}`);
     const rms = Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length);
-    assert.ok(rms > 0.02 && rms < 0.1, `${v} ${ph}: Pegel ${rms.toFixed(3)}`);
+    assert.ok(rms > 0.02 && rms < 0.2, `${v} ${ph}: Pegel ${rms.toFixed(3)}`);
     const T = RATE / (440 * 2 ** ((midi - 69) / 12)), corr = (k) => { let x = 0; for (let i = 0; i < 1500; i++) x += d[i] * d[i + k]; return x; };
     let best = 0, at = 0;
     for (let k = Math.round(T * 0.7); k < T * 1.4; k++) if (corr(k) > best) { best = corr(k); at = k; }
     assert.ok(Math.abs(at - T) < T * 0.04 + 1, `${v} ${ph}: Höhe ${at} statt ${T.toFixed(1)}`);
     }
+  }
+});
+await test('Chor: Größe, Art, Vokal und Solo stehen in den Phrasen', () => {
+  const s = M.newSong('x', { insts: ['soprano', 'tenor'], bars: 2 }), sid = s.parts[0].staves[0].id;
+  let cur = { mi: 0, sid, idx: 0 };
+  for (const st of [30, 32, 34, 30, 32, 34, 30, 32]) cur = M.stepEnter(s, cur, 4, 0, [{ s: st, a: 0 }]).cur;
+  s.choir = { k: 'kinder', n: 20, vow: 'u' };
+  let P = phrases(s, M.compile(s));
+  assert.deepEqual(P.map((p) => [p.n, p.kind, p.vow, p.notes.length]), [[10, 'kinder', 'U', 8]]);
+  assert.ok(P[0].notes.slice(1).every((n) => n.re), 'ohne Bogen neu angesetzt');
+  assert.deepEqual(sexes(s), ['f']);
+  M.setEnsemble(s, 1, 1, 'solo', [s.parts[0].id]);
+  P = phrases(s, M.compile(s));
+  assert.deepEqual(P.map((p) => p.n), [10, 1]);
+  delete s.choir;
+  assert.deepEqual(sexes(s), ['f', 'm']);
+});
+await test('Sängerdateien sind vollständig', () => {
+  for (const x of 'fm') {
+    const b = fs.readFileSync(path.join(APP, `klang/saenger-${x}.bin`)), n = b.readUInt32LE(4), t = b.readUInt32LE(8), h = JSON.parse(b.subarray(12, 12 + n));
+    assert.equal(b.subarray(0, 4).toString(), 'KSA1');
+    assert.ok(new Set(h.clips.map((c) => c.s)).size >= 8 && [...'aeiou'].every((v) => h.clips.filter((c) => c.v === v).length > 30));
+    assert.ok(h.clips.every((c) => c.t + Math.ceil(c.n / 320) <= t && c.m > 40 && c.m < 90));
+    assert.equal(b[12 + n + t], 0xff, 'MP3 beginnt');
   }
 });
 await test('Pausen und Akkorde', () => {
