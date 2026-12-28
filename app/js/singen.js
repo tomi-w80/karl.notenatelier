@@ -13,6 +13,7 @@ export const TUNE = { cons: 1.7, noise: 2.8, hiss: 2.2, sharp: 0.35, cap: 0, nar
 // Chorarten. size: Stimmgröße (höher = kleinerer Mundraum), vib: Vibrato in Halbtönen, blend: wie genau alle zusammen sind
 // (Halbtöne, Sekunden), air: Hauch, bright: Höhen in dB, sex: Wer singt, wenn es nicht nach der Stimmlage geht
 const KINDS = {
+  klar: { size: 0, vib: 0.13, pitch: 0.04, time: 0.01, air: 0.3, bright: 0 },
   konzert: { size: 0, vib: 0.26, pitch: 0.07, time: 0.016, air: 0.5, bright: 0 }, kirche: { size: 0, vib: 0.1, pitch: 0.09, time: 0.02, air: 0.8, bright: -1.5 },
   kinder: { size: 3.6, vib: 0.03, pitch: 0.12, time: 0.026, air: 1.2, bright: -1, sex: 'f' }, jugend: { size: 1.5, vib: 0.08, pitch: 0.1, time: 0.022, air: 1, bright: 0 },
   frauen: { size: 0, vib: 0.2, pitch: 0.07, time: 0.016, air: 0.6, bright: 0, sex: 'f' }, maenner: { size: -0.3, vib: 0.2, pitch: 0.07, time: 0.016, air: 0.5, bright: 0, sex: 'm' },
@@ -94,13 +95,13 @@ export class Singers {
 }
 // Zwischenwert zwischen gespeicherten Punkten (kubisch, damit die Höhen erhalten bleiben)
 const read = (d, p) => { const i = p | 0, t = p - i, a = d[i - 1], b = d[i], c = d[i + 1], e = d[i + 2]; return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - e + t * (3 * (b - c) + e - a))); };
-const dice = (seed) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2147483648 - 1; };
-const hash = (s) => [...s].reduce((x, ch) => (Math.imul(x, 31) + ch.charCodeAt(0)) >>> 0, 7);
+export const dice = (seed) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2147483648 - 1; };
+export const hash = (s) => [...s].reduce((x, ch) => (Math.imul(x, 31) + ch.charCodeAt(0)) >>> 0, 7);
 
 // ---------- Zeitplan: welcher Laut wann ----------
 // notes: [{ s, e, ph }] in Sekunden, lückenlos; ph: Laute der Silbe, '' = Vokal weitersingen
 // Ergebnis: Abschnitte { t0, t1, u, f0, f1, ph0, ph1 } und { t0, t1, u, v } (gehaltener Vokal: von Bild u-Ende nach v-Anfang)
-export function plan(voice, notes, breath = false, vow = 'A') {
+export function plan(voice, notes, breath = false, vow = 'A', speed = TUNE.speed) {
   const P = [{ ph: '_' }]; // Laute mit Ankern: at = Zeitpunkt, an dem der Vokal beginnt
   notes.forEach((n) => {
     let ph = n.ph;
@@ -123,7 +124,6 @@ export function plan(voice, notes, breath = false, vow = 'A') {
   const L = (i) => U[i].cut * HOP, R = (i) => (U[i].n - 1 - U[i].cut) * HOP; // Zeit vor und nach der Lautgrenze
   const segs = [], vows = [], heads = P.map((p, i) => (p.at !== undefined ? i : -1)).filter((i) => i >= 0);
   const vowelIn = (i) => Math.min(0.09, R(i - 1)), vowelOut = (i) => Math.min(0.08, L(i));
-  const speed = TUNE.speed; // Gesungene Mitlaute dürfen etwas länger sein als gesprochene
   // Mitlaute zwischen zwei Vokalen a und b (oder vor dem ersten, nach dem letzten)
   const run = (a, b, tEnd, room) => {
     let sum = 0;
@@ -159,6 +159,37 @@ export function plan(voice, notes, breath = false, vow = 'A') {
   return { segs, vows, first, from: first - (breath ? BREATHE : 0), to: end + 0.24 };
 }
 
+// Lautstärke je 10 ms: Zeichen aus den Noten, dazu Bögen über Phrase und lange Töne
+export function loudness(notes, from, frames) {
+  const loud = (t) => {
+    let i = notes.length - 1;
+    while (i && notes[i].s > t + 0.02) i--;
+    const n = notes[i];
+    if (!n.env) return n.amp;
+    let p = [0, n.amp];
+    for (const q of n.env) { if (t - n.s <= q[0]) return p[1] + ((q[1] - p[1]) * Math.max(0, t - n.s - p[0])) / Math.max(1e-3, q[0] - p[0]); p = q; }
+    return p[1];
+  };
+  const amp = new Float32Array(frames), end = notes[notes.length - 1].e, mid = notes.reduce((x, n) => x + n.midi, 0) / notes.length;
+  let ag = 0;
+  for (let f = 0, i = 0; f < frames; f++) {
+    const t = from + f * HOP;
+    while (i + 1 < notes.length && t >= notes[i + 1].s) i++;
+    const n = notes[i], d = n.e - n.s, x = Math.max(0, Math.min(1, (t - n.s) / d)), nx = notes[i + 1], last = !nx;
+    let v = loud(t) * (1 + 0.012 * Math.max(-8, Math.min(8, n.midi - mid))); // höhere Töne etwas kräftiger
+    if (/^[^IYUEOoAiyueqca]*[xR]/.test(n.ph) && notes.length > 1) v *= 0.84; // unbetonte Silben: -le, -gel, -ter
+    v *= 0.9 + 0.13 * Math.sin(Math.PI * Math.min(1, Math.max(0, t / end) ** 0.8)); // Bogen über die ganze Phrase
+    if (d > 0.7) v *= 0.92 + 0.16 * Math.sin(Math.PI * x ** 0.8); // lange Töne blühen auf
+    if (last) v *= 1 - 0.35 * Math.max(0, (x - 0.55) / 0.45) ** 1.5;
+    // Neuer Ton auf demselben Vokal ohne Bogen: kurz absetzen
+    if (nx?.re && nx.s - t < 0.07) v *= 0.3 + 0.7 * Math.max(0, (nx.s - t) / 0.07);
+    if (t > end) v *= Math.exp(-(t - end) / 0.07);
+    ag += (v - ag) * (f ? 0.2 : 1);
+    amp[f] = ag;
+  }
+  return amp;
+}
+
 // ---------- Singen ----------
 // phrase: { voice: 'soprano', n: Sänger, kind, vow, vi, br, breath, notes: [{ s, e, midi, ph, amp, env, re }] }. re: gleiche Silbe neu ansetzen.
 // Liefert { data: [links, rechts], from }: from = Startzeit des Klangs.
@@ -189,32 +220,7 @@ export function sing(voice, singers, phrase) {
   }
 
   // 2. Lautstärke: Zeichen aus den Noten, dazu Bögen über Phrase und lange Töne
-  const loud = (t) => {
-    let i = notes.length - 1;
-    while (i && notes[i].s > t + 0.02) i--;
-    const n = notes[i];
-    if (!n.env) return n.amp;
-    let p = [0, n.amp];
-    for (const q of n.env) { if (t - n.s <= q[0]) return p[1] + ((q[1] - p[1]) * Math.max(0, t - n.s - p[0])) / Math.max(1e-3, q[0] - p[0]); p = q; }
-    return p[1];
-  };
-  const amp = new Float32Array(frames), end = notes[notes.length - 1].e, mid = notes.reduce((x, n) => x + n.midi, 0) / notes.length;
-  let ag = 0;
-  for (let f = 0, i = 0; f < frames; f++) {
-    const t = from + f * HOP;
-    while (i + 1 < notes.length && t >= notes[i + 1].s) i++;
-    const n = notes[i], d = n.e - n.s, x = Math.max(0, Math.min(1, (t - n.s) / d)), nx = notes[i + 1], last = !nx;
-    let v = loud(t) * (1 + 0.012 * Math.max(-8, Math.min(8, n.midi - mid))); // höhere Töne etwas kräftiger
-    if (/^[^IYUEOoAiyueqca]*[xR]/.test(n.ph) && notes.length > 1) v *= 0.84; // unbetonte Silben: -le, -gel, -ter
-    v *= 0.9 + 0.13 * Math.sin(Math.PI * Math.min(1, Math.max(0, t / end) ** 0.8)); // Bogen über die ganze Phrase
-    if (d > 0.7) v *= 0.92 + 0.16 * Math.sin(Math.PI * x ** 0.8); // lange Töne blühen auf
-    if (last) v *= 1 - 0.35 * Math.max(0, (x - 0.55) / 0.45) ** 1.5;
-    // Neuer Ton auf demselben Vokal ohne Bogen: kurz absetzen
-    if (nx?.re && nx.s - t < 0.07) v *= 0.3 + 0.7 * Math.max(0, (nx.s - t) / 0.07);
-    if (t > end) v *= Math.exp(-(t - end) / 0.07);
-    ag += (v - ag) * (f ? 0.2 : 1);
-    amp[f] = ag;
-  }
+  const amp = loudness(notes, from, frames);
 
   // 3. Die Sänger. Aufeinanderfolgende Silben liegen in zwei Lagen, damit jede ihre eigene Klangformung bekommt
   const src = [0, 1].map(() => [new Float32Array(len + M), new Float32Array(len + M)]);

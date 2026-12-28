@@ -1,5 +1,5 @@
 // Klang: aufgenommene Instrumente abspielen, Wiedergabe steuern, WAV berechnen.
-import { INSTRUMENTS, compile } from './model.js';
+import { INSTRUMENTS, choirOf, compile } from './model.js';
 import { Choir, LEAD, isChoir, phrases, willSing } from './chor.js';
 import { RATE } from './singen.js';
 import { SOUND, bankOf, loadBank, prepare, tone } from './klang.js';
@@ -8,8 +8,10 @@ import { ROOM, ROOMS, impulse } from './raum.js';
 
 const FULL_WET = 0.7; // Hallregler ganz rechts
 export const panOf = (p) => p.pan ?? INSTRUMENTS[p.inst].pan;
-export const revOf = (p) => p.rev ?? SOUND[bankOf(p)].wet / FULL_WET;
-export const depOf = (p) => p.dep ?? SOUND[bankOf(p)].dep;
+// Klare Stimmen stehen vorn, fast ohne Hall
+const near = (p, song) => song && isChoir(p) && choirOf(song).k === 'klar';
+export const revOf = (p, song) => p.rev ?? (near(p, song) ? 0.08 : SOUND[bankOf(p)].wet / FULL_WET);
+export const depOf = (p, song) => p.dep ?? (near(p, song) ? 0.12 : SOUND[bankOf(p)].dep);
 
 // ---------- Klänge laden ----------
 export const choir = new Choir();
@@ -56,13 +58,13 @@ export function mixer(ctx, live = false) {
           if (live && ctx.createAnalyser) { c.meter = ctx.createAnalyser(); c.meter.fftSize = 1024; end.connect(c.meter); }
           hard = true;
         }
-        const v = p.mute || (solo && !p.solo) ? 0 : p.vol * p.vol * 1.5, dep = depOf(p);
+        const v = p.mute || (solo && !p.solo) ? 0 : p.vol * p.vol * 1.5, dep = depOf(p, song), wet = revOf(p, song);
         to(c.g.gain, v, hard);
         if (c.pan) to(c.pan.pan, panOf(p) * (1 - 0.15 * dep), hard);
         to(c.lo.gain, (p.lo || 0) * 12, hard); to(c.hi.gain, (p.hi || 0) * 12, hard);
         // Weiter hinten: leiser und matter direkt, dafür mehr Raum
         to(c.air.gain, -4.5 * dep, hard); to(c.dry.gain, 1 - 0.38 * dep, hard);
-        to(c.late.gain, revOf(p) * FULL_WET * (0.75 + 0.6 * dep) * hall * 2, hard); to(c.early.gain, (0.25 + 0.55 * dep) * Math.min(1, revOf(p) * 3) * Math.min(1, hall * 2), hard);
+        to(c.late.gain, wet * FULL_WET * (0.75 + 0.6 * dep) * hall * 2, hard); to(c.early.gain, (0.25 + 0.55 * dep) * Math.min(1, wet * 3) * Math.min(1, hall * 2), hard);
       }
       for (const id of Object.keys(chans)) if (!song.parts.some((p) => p.id === id)) { for (const x of Object.values(chans[id])) x.disconnect(); delete chans[id]; }
       to(out.gain, 0.92 * Math.min(1, Math.sqrt(9 / Math.max(9, song.parts.length + 3))) * (song.vol ?? 1), now);

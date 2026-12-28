@@ -9,8 +9,9 @@ const load = (f) => import(path.join(APP, 'js', f));
 const M = await load('model.js');
 const Spiel = await load('spiel.js');
 const { sounds } = await load('laute.js');
-const { phrases, sexes } = await load('chor.js');
+const { phrases, crews } = await load('chor.js');
 const { Voice, Singers, sing, RATE } = await load('singen.js');
+const { Speaker, singClear } = await load('klar.js');
 const stimme = new Voice(new Uint8Array(fs.readFileSync(path.join(APP, 'klang/stimme.bin'))).buffer);
 // Sänger zum Prüfen: gleichmäßige Obertöne statt der echten Aufnahmen, denn MP3 entpackt nur der Browser
 const probe = (() => {
@@ -123,12 +124,52 @@ await test('Chor: Größe, Art, Vokal und Solo stehen in den Phrasen', () => {
   let P = phrases(s, M.compile(s));
   assert.deepEqual(P.map((p) => [p.n, p.kind, p.vow, p.notes.length]), [[10, 'kinder', 'U', 8]]);
   assert.ok(P[0].notes.slice(1).every((n) => n.re), 'ohne Bogen neu angesetzt');
-  assert.deepEqual(sexes(s), ['f']);
+  assert.deepEqual(crews(s), ['f']);
   M.setEnsemble(s, 1, 1, 'solo', [s.parts[0].id]);
   P = phrases(s, M.compile(s));
   assert.deepEqual(P.map((p) => p.n), [10, 1]);
   delete s.choir;
-  assert.deepEqual(sexes(s), ['f', 'm']);
+  assert.deepEqual(crews(s), ['f', 'm']);
+  assert.deepEqual(phrases(s, M.compile(s)).map((p) => [p.n, p.kind]), [[1, 'klar'], [1, 'klar']], 'ohne Einstellung: klare Stimmen');
+  s.measures[0].ev[sid].forEach((e) => { e.ly = ['la']; });
+  M.setEnsemble(s, 1, 1, 'tutti', []);
+  assert.deepEqual(crews(s), ['k', 'f', 'm']);
+  assert.ok(phrases(s, M.compile(s)).every((p) => p.clear === 1 && p.n === 1), 'mit Text singt eine Person');
+  s.choir = { k: 'konzert', n: 20 };
+  assert.deepEqual(phrases(s, M.compile(s)).map((p) => [p.n, !!p.clear]).slice(0, 2), [[10, false], [1, true]], 'im Chor singt eine klare Stimme mit');
+});
+await test('Rocklied aus 5.2 bekommt die klaren Stimmen, andere Chöre bleiben', () => {
+  const s = rockSong(), k = (c, title = s.title) => M.validate({ ...JSON.parse(JSON.stringify(s)), title, choir: c }).choir.k, old = { k: 'jugend', n: 40, vow: 'a', vi: 0.5, br: 0.5 };
+  assert.deepEqual([k(old), k({ ...old, own: 1 }), k({ ...old, n: 30 }), k(old, 'Mein Lied')], ['klar', 'jugend', 'jugend', 'jugend']);
+});
+// Sprecher zum Prüfen: jede Verbindung ist dieselbe gleichmäßige Schwingung mit Marken
+const speaker = (() => {
+  const P = 200, N = 8000, units = [], marks = [], pcm = new Int16Array(N + 8);
+  for (let i = 0; i < N; i++) { let x = 0; for (let h = 1; h < 20; h++) x += Math.cos((2 * Math.PI * h * i) / P) / h; pcm[i] = x * 5000; }
+  const add = (k, c) => { units.push([k, 0, N, c, 38]); for (let i = 0; i < 38; i++) marks.push((i ? P : 2 * P) * 4); };
+  const all = 'IYUEOoAiyueqcaxRpbtdkgfvszSCXhmnNlrj';
+  for (const a of [...'IYUEOoAiyueqcaxRm']) add(a, 0);
+  for (const a of '_' + all) for (const b of all + '_') if (a !== b) add(a + b, 3000);
+  return new Speaker({ head: { pad: 480, gain: 1, units }, track: Uint16Array.from(marks), pcm });
+})();
+await test('Klare Stimme: richtige Höhe, gleichmäßig laut, in der Mitte', () => {
+  for (const [v, midi, ph] of [['soprano', 72, 'lA'], ['soprano', 79, 'lI'], ['alto', 65, 'mO'], ['tenor', 57, 'zU'], ['basso', 45, 'naXt'], ['basso', 50, 'pst']]) for (const breath of [false, true]) {
+    const r = singClear(speaker, { voice: v, n: 1, breath, vi: 0, br: 0, clear: 1, notes: [{ s: 0, e: 1.2, midi, ph, amp: 1 }] }), a = Math.round((0.3 - r.from) * RATE), d = r.data[0].subarray(a, a + 4096);
+    assert.ok(r.data[0].every(Number.isFinite) && r.data[0] === r.data[1]);
+    const rms = Math.sqrt(d.reduce((x, y) => x + y * y, 0) / d.length);
+    assert.ok(rms > 0.02 && rms < 0.2, `${v} ${ph}: Pegel ${rms.toFixed(3)}`);
+    const T = RATE / (440 * 2 ** ((midi - 69) / 12)), corr = (k) => { let s = 0; for (let i = 0; i < 2048; i++) s += d[i] * d[i + k]; return s; };
+    let best = 0, at = 0;
+    for (let k = Math.round(T * 0.7); k < T * 1.4; k++) if (corr(k) > best) { best = corr(k); at = k; }
+    assert.ok(Math.abs(at - T) < T * 0.04 + 1, `${v} ${ph}: Höhe ${at} statt ${T.toFixed(1)}`);
+  }
+});
+await test('Sprecherdatei ist vollständig', () => {
+  const b = fs.readFileSync(path.join(APP, 'klang/sprecher.bin')), n = b.readUInt32LE(4), t = b.readUInt32LE(8), h = JSON.parse(b.subarray(12, 12 + n)), names = new Set(h.units.map((u) => u[0]));
+  assert.equal(b.subarray(0, 4).toString(), 'KSP1');
+  assert.ok([...'IYUEOoAiyueqcaxRm'].every((v) => names.has(v)), 'lange Vokale');
+  assert.ok([...stimme.units.keys()].every((k) => names.has(k)), 'dieselben Verbindungen wie im Chor');
+  assert.ok(h.units.reduce((x, u) => x + u[4], 0) * 2 <= t && b[12 + n + t] === 0xff);
 });
 await test('Sängerdateien sind vollständig', () => {
   for (const x of 'fm') {

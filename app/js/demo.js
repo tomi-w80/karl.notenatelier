@@ -180,7 +180,7 @@ export function rockSong() {
   for (const k of ['guitar', 'piano', 'bass', 'drums']) last(k, 21).art = ['fe'];
   RAIN_TEXT.forEach((t, v) => layText(s, id('soprano'), `${t} ${RAIN_CHORUS}`, v));
   for (const k of ['alto', 'tenor', 'basso']) for (const v of [0, 1]) layText(s, id(k), RAIN_CHORUS, v);
-  s.choir = { k: 'jugend', n: 40, vow: 'a', vi: 0.5, br: 0.5 };
+  s.choir = { k: 'klar', n: 32, vow: 'a', vi: 0.5, br: 0.5 };
   return s;
 }
 // Beispiele unter „Meine Lieder“

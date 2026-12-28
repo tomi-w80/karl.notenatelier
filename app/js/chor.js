@@ -5,14 +5,16 @@ import { decoder } from './klang.js';
 import { RATE, sexOf } from './singen.js';
 
 export const LEAD = 0.5; // so viel Vorlauf braucht eine Phrase höchstens: Einatmen und Mitlaute erklingen vor dem Schlag
-const BREATH = 0.12;
+const BREATH = 0.12, LEADER = 0.8;
 export const isChoir = (p) => INSTRUMENTS[p.inst].bank === 'choir';
 export const hasText = (song) => song.measures.some((m) => Object.values(m.ev).some((l) => l.some((e) => e.ly)));
 export const willSing = (song) => song.parts.some(isChoir);
 const VOWEL = { a: 'A', o: 'o', u: 'U', e: 'E', i: 'I', m: 'm' };
 // Einstellungen des Chors für eine Stimme: Sänger, Art, Vokal, Vibrato, Atem
-const castOf = (song, p) => { const c = choirOf(song), n = song.parts.filter(isChoir).length; return { n: Math.max(1, Math.round(c.n / n)), kind: c.k, vow: VOWEL[p.vow || c.vow] || 'A', vi: p.vib === false ? 0 : c.vi, br: c.br }; };
-export const sexes = (song) => [...new Set(song.parts.filter(isChoir).map((p) => sexOf(p.inst, choirOf(song).k)))];
+const castOf = (song, p) => { const c = choirOf(song), n = song.parts.filter(isChoir).length; return { n: c.k === 'klar' ? 1 : Math.max(1, Math.round(c.n / n)), kind: c.k, vow: VOWEL[p.vow || c.vow] || 'A', vi: p.vib === false ? 0 : c.vi, br: c.br }; };
+// Wer eine Phrase singt: 'k' = klare Einzelstimme (klar.js), sonst die Frauen oder Männer des Chors (singen.js)
+const crewOf = (p) => (p.clear ? 'k' : sexOf(p.voice, p.kind));
+export const crews = (song) => [...new Set([...(hasText(song) ? ['k'] : []), ...song.parts.filter(isChoir).map((p) => sexOf(p.inst, choirOf(song).k))])];
 
 // Phrasen aus compile(). Markiert gesungene Noten mit n.sung. Ergebnis: [{ key, part, voice, s, e, notes }], s und e in Sekunden
 export function phrases(song, C) {
@@ -50,7 +52,10 @@ export function phrases(song, C) {
         if (!cur) return;
         const s = cur[0].s, end = cur[cur.length - 1].end, breath = s - before > 0.4, r = (x) => Math.round(x * 1000) / 1000;
         const who = { ...cast, n: cur[0].one ? 1 : cast.n }, notes = cur.map((n) => ({ s: r(n.s - s), e: r(n.end - s), midi: n.midi, ph: n.ph, ...(n.re ? { re: 1 } : {}), amp: r(n.amp * (0.7 + 0.35 * n.vel)), ...(n.env ? { env: n.env.map(([t, a]) => [r(C.toSec(n.t + t) - n.s), r(a * (0.7 + 0.35 * n.vel))]) } : {}) }));
-        out.push({ part: p.id, voice: p.inst, s, e: end, notes, breath, ...who, key: p.inst + (breath ? '~' : '') + JSON.stringify([who, notes]) });
+        const add = (w) => out.push({ part: p.id, voice: p.inst, s, e: end, notes, breath, ...w, key: p.inst + (breath ? '~' : '') + JSON.stringify([w, notes]) });
+        if (!notes.some((n) => n.ph)) add(who);
+        else if (who.n === 1) add({ ...who, clear: 1 }); // eine Person mit Text: die klare Stimme
+        else { add(who); add({ ...who, n: 1, clear: LEADER }); } // im Chor singt sie leiser mit, damit man den Text versteht
         before = end;
         cur = null;
       };
@@ -73,7 +78,7 @@ export function phrases(song, C) {
 
 // Sängerdatei öffnen: Kopf lesen und den Ton entpacken. Ein Knacks am Anfang zeigt, wie viel Vorlauf der Browser weggeschnitten hat.
 async function openSingers(sex) {
-  const r = await fetch(`klang/saenger-${sex}.bin`);
+  const r = await fetch(sex === 'k' ? 'klang/sprecher.bin' : `klang/saenger-${sex}.bin`);
   if (!r.ok) throw new Error('Die Chorstimmen konnten nicht geladen werden.');
   const raw = await r.arrayBuffer(), v = new DataView(raw), n = v.getUint32(4, true), t = v.getUint32(8, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 12, n)));
   const D = decoder(head.rate), buf = await new Promise((ok, no) => { const p = D.decodeAudioData(raw.slice(12 + n + t), ok, no); p?.then?.(ok, no); });
@@ -83,19 +88,19 @@ async function openSingers(sex) {
   for (let i = 0; i < head.mark * 2.5; i++) if (Math.abs(d[i]) > Math.abs(d[at])) at = i;
   const pcm = new Int16Array(d.length);
   for (let i = 0; i < d.length; i++) pcm[i] = Math.max(-1, Math.min(1, d[i])) * 32767;
-  return { head, track: new Int8Array(raw.slice(12 + n, 12 + n + t)), pcm, shift: at - head.mark - 1 };
+  return { head, track: new (sex === 'k' ? Uint16Array : Int8Array)(raw.slice(12 + n, 12 + n + t)), pcm, shift: at - head.mark - 1 };
 }
 
 // Berechnet Phrasen im Hintergrund und merkt sich die fertigen. Frauen- und Männerstimmen haben je eine eigene Hilfskraft.
 const KEEP = 400; // Sekunden fertiger Gesang im Speicher
 export class Choir {
   constructor() { this.done = new Map(); this.wait = new Map(); this.seconds = 0; this.queue = []; this.crew = {}; this.loads = {}; this.onready = () => {}; }
-  ready(song) { return sexes(song).every((x) => this.crew[x]); }
-  load(song) { return Promise.all(sexes(song).map((x) => this.hire(x))); }
+  ready(song) { return crews(song).every((x) => this.crew[x]); }
+  load(song) { return Promise.all(crews(song).map((x) => this.hire(x))); }
   hire(sex) {
     if (Date.now() - (this.failed?.[sex] || 0) < 5000) return Promise.reject(new Error('Die Chorstimmen konnten nicht geladen werden.'));
     return (this.loads[sex] ??= (async () => {
-      const [db, data] = await Promise.all([(this.db ??= fetch('klang/stimme.bin').then((r) => { if (!r.ok) throw new Error('Die Laute konnten nicht geladen werden.'); return r.arrayBuffer(); })), openSingers(sex)]);
+      const [db, data] = await Promise.all([sex === 'k' ? null : (this.db ??= fetch('klang/stimme.bin').then((r) => { if (!r.ok) throw new Error('Die Laute konnten nicht geladen werden.'); return r.arrayBuffer(); })), openSingers(sex)]);
       let w;
       try {
         w = await new Promise((ok, no) => {
@@ -105,8 +110,8 @@ export class Choir {
           k.postMessage({ db, singers: data }, [data.pcm.buffer, data.track.buffer]);
         });
       } catch { // sehr alte Browser: ohne Hintergrundarbeit
-        const m = await import('./singen.js'), v = new m.Voice(db), t = new m.Singers(await openSingers(sex));
-        w = { postMessage: ({ id, phrase }) => setTimeout(() => { w.busy = false; try { this.finish(id, m.sing(v, t, phrase)); } catch { this.finish(id, {}); } this.next(); }) };
+        const { singer } = await import('./klar.js'), one = singer(db, await openSingers(sex));
+        w = { postMessage: ({ id, phrase }) => setTimeout(() => { w.busy = false; try { this.finish(id, one(phrase)); } catch { this.finish(id, {}); } this.next(); }) };
       }
       this.crew[sex] = w;
       this.next();
@@ -127,11 +132,11 @@ export class Choir {
   next() {
     for (const [sex, w] of Object.entries(this.crew)) {
       if (w.busy) continue;
-      const i = this.queue.findIndex((p) => sexOf(p.voice, p.kind) === sex);
+      const i = this.queue.findIndex((p) => crewOf(p) === sex);
       if (i < 0) continue;
-      const [{ key, voice, breath, notes, n, kind, vow, vi, br }] = this.queue.splice(i, 1);
+      const [{ key, voice, breath, notes, n, kind, vow, vi, br, clear }] = this.queue.splice(i, 1);
       w.busy = true;
-      w.postMessage({ id: key, phrase: { voice, breath, notes, n, kind, vow, vi, br } });
+      w.postMessage({ id: key, phrase: { voice, breath, notes, n, kind, vow, vi, br, clear } });
     }
   }
   // Ein einzelner Ton zum Anhören, etwa von der Klaviatur
