@@ -6,14 +6,14 @@ import { INSTRUMENTS } from './model.js';
 // kind: bow Streicher, wind Bläser, pluck angeschlagen oder gezupft (klingt von selbst aus), pipe Orgel
 export const SOUND = {
   piano: { gain: 1, rel: 0.24, wet: 0.2, dep: 0.15, kind: 'pluck' }, guitar: { gain: 0.95, rel: 0.2, wet: 0.16, dep: 0.1, kind: 'pluck' }, bass: { gain: 1.05, rel: 0.1, wet: 0.05, dep: 0.2, kind: 'pluck' },
-  violin: { gain: 0.8, rel: 0.16, wet: 0.26, dep: 0.1, kind: 'bow' }, viola: { gain: 0.8, rel: 0.17, wet: 0.26, dep: 0.15, kind: 'bow' }, cello: { gain: 0.9, rel: 0.2, wet: 0.24, dep: 0.15, kind: 'bow' }, contrabass: { gain: 1, rel: 0.22, wet: 0.2, dep: 0.3, kind: 'bow' },
-  violins: { gain: 0.92, rel: 0.24, wet: 0.28, dep: 0.2, kind: 'bow', many: true }, violas: { gain: 0.9, rel: 0.25, wet: 0.28, dep: 0.25, kind: 'bow', many: true }, cellos: { gain: 0.98, rel: 0.26, wet: 0.26, dep: 0.25, kind: 'bow', many: true },
-  flute: { gain: 0.62, rel: 0.12, wet: 0.28, dep: 0.45, kind: 'wind' }, piccolo: { gain: 0.42, rel: 0.1, wet: 0.28, dep: 0.45, kind: 'wind' }, oboe: { gain: 0.6, rel: 0.1, wet: 0.26, dep: 0.45, kind: 'wind' },
-  clarinet: { gain: 0.66, rel: 0.12, wet: 0.26, dep: 0.5, kind: 'wind' }, bassoon: { gain: 0.76, rel: 0.12, wet: 0.24, dep: 0.5, kind: 'wind' }, sax: { gain: 0.66, rel: 0.12, wet: 0.22, dep: 0.4, kind: 'wind' },
-  horn: { gain: 0.8, rel: 0.17, wet: 0.36, dep: 0.7, kind: 'wind', brass: true }, trumpet: { gain: 0.72, rel: 0.12, wet: 0.26, dep: 0.7, kind: 'wind', brass: true }, trombone: { gain: 0.8, rel: 0.14, wet: 0.28, dep: 0.72, kind: 'wind', brass: true }, tuba: { gain: 0.95, rel: 0.16, wet: 0.24, dep: 0.75, kind: 'wind', brass: true },
-  organ: { gain: 0.72, rel: 0.14, wet: 0.42, dep: 0.6, kind: 'pipe' }, harp: { gain: 0.9, rel: 0.8, wet: 0.3, dep: 0.4, kind: 'pluck' }, timpani: { gain: 1.15, rel: 0.7, wet: 0.32, dep: 0.85, kind: 'pluck' },
-  glockenspiel: { gain: 0.42, rel: 1.1, wet: 0.32, dep: 0.8, kind: 'pluck' }, xylophone: { gain: 0.62, rel: 0.4, wet: 0.24, dep: 0.8, kind: 'pluck' }, drums: { gain: 1, rel: 0.3, wet: 0.12, dep: 0.35, kind: 'pluck' },
-  synth: { gain: 0.3, rel: 0.24, wet: 0.18, dep: 0.1, kind: 'synth' }, choir: { gain: 0.72, rel: 0.3, wet: 0.45, dep: 0.6, kind: 'choir' },
+  violin: { gain: 0.8, rel: 0.16, wet: 0.26, dep: 0.05, kind: 'bow' }, viola: { gain: 0.8, rel: 0.17, wet: 0.26, dep: 0.1, kind: 'bow' }, cello: { gain: 0.9, rel: 0.2, wet: 0.24, dep: 0.1, kind: 'bow' }, contrabass: { gain: 1, rel: 0.22, wet: 0.2, dep: 0.42, kind: 'bow' },
+  violins: { gain: 0.92, rel: 0.24, wet: 0.28, dep: 0.1, kind: 'bow', many: true }, violas: { gain: 0.9, rel: 0.25, wet: 0.28, dep: 0.15, kind: 'bow', many: true }, cellos: { gain: 0.98, rel: 0.26, wet: 0.26, dep: 0.25, kind: 'bow', many: true },
+  flute: { gain: 0.62, rel: 0.12, wet: 0.28, dep: 0.4, kind: 'wind' }, piccolo: { gain: 0.42, rel: 0.1, wet: 0.28, dep: 0.38, kind: 'wind' }, oboe: { gain: 0.6, rel: 0.1, wet: 0.26, dep: 0.35, kind: 'wind' },
+  clarinet: { gain: 0.66, rel: 0.12, wet: 0.26, dep: 0.38, kind: 'wind' }, bassoon: { gain: 0.76, rel: 0.12, wet: 0.24, dep: 0.38, kind: 'wind' }, sax: { gain: 0.66, rel: 0.12, wet: 0.22, dep: 0.35, kind: 'wind' },
+  horn: { gain: 0.8, rel: 0.17, wet: 0.36, dep: 0.95, kind: 'wind', brass: true }, trumpet: { gain: 0.72, rel: 0.12, wet: 0.26, dep: 0.88, kind: 'wind', brass: true }, trombone: { gain: 0.8, rel: 0.14, wet: 0.28, dep: 0.88, kind: 'wind', brass: true }, tuba: { gain: 0.95, rel: 0.16, wet: 0.24, dep: 0.9, kind: 'wind', brass: true },
+  organ: { gain: 0.72, rel: 0.14, wet: 0.42, dep: 0.6, kind: 'pipe' }, harp: { gain: 0.9, rel: 0.8, wet: 0.3, dep: 0.42, kind: 'pluck' }, timpani: { gain: 1.15, rel: 0.7, wet: 0.32, dep: 0.98, kind: 'pluck' },
+  glockenspiel: { gain: 0.42, rel: 1.1, wet: 0.32, dep: 0.95, kind: 'pluck' }, xylophone: { gain: 0.62, rel: 0.4, wet: 0.24, dep: 0.95, kind: 'pluck' }, drums: { gain: 1, rel: 0.3, wet: 0.12, dep: 0.35, kind: 'pluck' },
+  synth: { gain: 0.3, rel: 0.24, wet: 0.18, dep: 0.1, kind: 'synth' }, choir: { gain: 0.72, rel: 0.3, wet: 0.45, dep: 0.7, kind: 'choir' },
 };
 // Spieltechniken, die ein Instrument kennt. trem heißt je nach Instrument Tremolo, Wirbel oder Flatterzunge.
 export const techniques = (inst) => {

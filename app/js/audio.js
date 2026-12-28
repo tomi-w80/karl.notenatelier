@@ -287,8 +287,16 @@ async function renderSong(song, progress) {
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, length, rate), mix = mixer(ctx);
   mix.set(song, true);
   const inst = Object.fromEntries(song.parts.map((p) => [p.id, bankOf(p)]));
-  for (const n of C.notes) if (!n.sung) sound(ctx, mix, C, inst[n.part], n, n.s + pre);
-  for (const [i, p] of choral.entries()) { const [x] = await choir.need(choral.slice(i, i + 4)); if (x) chant(ctx, mix.chan(p.part), { ...x, buf: null }, p.s + pre); progress((i / choral.length) * 0.5); }
+  // Töne erst kurz vor ihrem Einsatz anlegen: Liegen alle von Anfang an bereit, wird die Rechnung bei langen Liedern viel zu langsam
+  const jobs = C.notes.filter((n) => !n.sung).map((n) => [n.s, () => sound(ctx, mix, C, inst[n.part], n, n.s + pre)]);
+  for (const [i, p] of choral.entries()) { const [x] = await choir.need(choral.slice(i, i + 4)); if (x) jobs.push([p.s - LEAD, () => chant(ctx, mix.chan(p.part), { ...x, buf: null }, p.s + pre)]); progress((i / choral.length) * 0.5); }
+  jobs.sort((a, b) => a[0] - b[0]);
+  let next = 0;
+  const lay = (to) => { while (next < jobs.length && jobs[next][0] < to) jobs[next++][1](); }, STEP = 2;
+  if ('suspend' in ctx) {
+    lay(STEP * 2);
+    for (let t = STEP; t < C.seconds; t += STEP) ctx.suspend(t).then(() => { lay(t + STEP * 2); }).finally(() => ctx.resume());
+  } else lay(Infinity);
   const tick = setInterval(() => progress(Math.min(0.99, choral.length ? 0.5 + ctx.currentTime / (length / rate) / 2 : ctx.currentTime / (length / rate))), 200);
   const buf = await new Promise((ok, no) => { ctx.oncomplete = (e) => ok(e.renderedBuffer); ctx.startRendering()?.catch?.(no); });
   clearInterval(tick);
