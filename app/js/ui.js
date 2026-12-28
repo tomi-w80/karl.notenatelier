@@ -12,6 +12,7 @@ const I = {
   loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>', metro: '<path d="M9 3h6l4 18H5z"/><path d="M12 16 18 6M7 15h10"/>',
   mixer: '<path d="M6 4v16M12 4v16M18 4v16"/><rect class="f" x="3.5" y="13" width="5" height="4" rx="1"/><rect class="f" x="9.5" y="6" width="5" height="4" rx="1"/><rect class="f" x="15.5" y="10" width="5" height="4" rx="1"/>',
   keys: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M9 13v6M15 13v6"/><path class="f" d="M7.5 5h3v8h-3zM13.5 5h3v8h-3z"/>',
+  pitch: '<path d="M7 20V5M3.5 8.5 7 5l3.5 3.500M17 4v15M13.5 15.5 17 19l3.5-3.500"/>', practice: '<path d="M12 14.500a3.5 3.5 0 0 0 3.5-3.500V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.500z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.500M8.5 21.500h7"/>',
   stage: '<path d="M3 9c0-3 4-5 9-5s9 2 9 5v4c0 3-4 5-9 5s-9-2-9-5z"/><path d="M7 11c1-1.200 3-2 5-2s4 .8 5 2"/><path d="M8 21h8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
