@@ -15,7 +15,7 @@ import { learn, loadOwn, recognize } from './recognize.js';
 import { Keys } from './keys.js';
 import * as Spiel from './spiel.js';
 import { hasText, isChoir, willSing } from './chor.js';
-import { birdSong, choirSong, demoSong } from './demo.js';
+import { EXAMPLES, birdSong, choirSong, demoSong, rockSong } from './demo.js';
 import { songPdf } from './pdf.js';
 import { songMidi } from './midi.js';
 
@@ -28,7 +28,7 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '5.0';
+const VERSION = '5.1';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
@@ -1432,13 +1432,15 @@ async function songsDialog() {
     try { list = await store.list(); } catch { list = [song]; }
     d.body.innerHTML = `<div class="btns"><button class="btn go" type="button" data-a="new">${ui('plus')}Neues Lied</button><button class="btn" type="button" data-a="import">${ui('import')}Datei öffnen</button><button class="btn" type="button" data-a="all">${ui('safe')}Alle Lieder sichern</button></div><p></p>
     <div class="songs">${list.map((s) => `<div class="song${s.id === song.id ? ' now' : ''}" data-id="${esc(s.id)}"><button class="open" type="button" data-a="open"><b>${esc(s.title)}</b><small>${s.measures.length} Takte, ${time(M.compile(M.validate(s)).seconds)} Minuten, ${esc(s.parts.map((p) => p.name).join(', '))}<br>zuletzt geändert am ${when(s.modified)}</small></button>
-      <div class="acts"><button type="button" data-a="rename" aria-label="Umbenennen" title="Umbenennen">${ui('edit')}</button><button type="button" data-a="dup" aria-label="Duplizieren" title="Duplizieren">${ui('copy')}</button><button type="button" data-a="safe" aria-label="Sicherungskopien" title="Sicherungskopien">${ui('safe')}</button><button class="warn" type="button" data-a="del" aria-label="Löschen" title="Löschen">${ui('trash')}</button></div></div>`).join('')}</div>`;
+      <div class="acts"><button type="button" data-a="rename" aria-label="Umbenennen" title="Umbenennen">${ui('edit')}</button><button type="button" data-a="dup" aria-label="Duplizieren" title="Duplizieren">${ui('copy')}</button><button type="button" data-a="safe" aria-label="Sicherungskopien" title="Sicherungskopien">${ui('safe')}</button><button class="warn" type="button" data-a="del" aria-label="Löschen" title="Löschen">${ui('trash')}</button></div></div>`).join('')}</div>
+    <h3>Beispiellieder</h3><div class="songs">${EXAMPLES.map(([k, n, info]) => `<div class="song demo"><button class="open" type="button" data-a="demo" data-k="${k}"><b>${n}</b><small>${info}</small></button></div>`).join('')}</div>`;
   };
   d.body.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
     if (!b) return;
     const id = b.closest('[data-id]')?.dataset.id, s = id && (id === song.id ? song : M.validate(await store.get(id)));
     if (b.dataset.a === 'new') { d.close(); newDialog(); }
+    if (b.dataset.a === 'demo') { d.close(); await openSong(EXAMPLES.find((x) => x[0] === b.dataset.k)[3](), { fresh: true }); toast('Das Beispiel ist jetzt eins deiner Lieder. Du kannst es ändern, wie du willst.'); }
     if (b.dataset.a === 'import') pickFile(() => d.close());
     if (b.dataset.a === 'all') { const list = await store.list(); deliver(new Blob([JSON.stringify({ app: 'karls-notenatelier-sammlung', v: 1, songs: list })], { type: 'application/json' }), `Notenatelier-Sicherung-${new Date().toLocaleDateString('sv')}.json`, `${list.length} Lieder in einer Datei. Zum Zurückholen: „Datei öffnen“.`); }
     if (b.dataset.a === 'open') { d.close(); if (id !== song.id) openSong(s); }
@@ -1567,6 +1569,7 @@ function moreMenu() {
     } },
     { icon: 'songs', text: 'Beispiellied öffnen', run: () => openSong(demoSong(), { fresh: true }) },
     { icon: 'lyric', text: 'Beispiel mit singendem Chor öffnen', run: () => openSong(birdSong(), { fresh: true }) },
+    { icon: 'songs', text: 'Rocklied mit Chor und Band öffnen', run: () => openSong(rockSong(), { fresh: true }) },
     { icon: 'cast', text: 'Beispiel für Chor und Orchester öffnen', run: () => openSong(choirSong(), { fresh: true }) },
     { icon: 'section', text: 'Das ist neu', run: news },
     { icon: 'file', text: 'Quellen und Lizenzen', run: () => dialog('Quellen und Lizenzen', `<div class="credits"><p>Karls Notenatelier von Karl Warnecke, Version ${VERSION}. Alle Lieder bleiben auf deinem Gerät, nichts davon wird übertragen.</p><ul><li>Notenzeichen: Bravura von Steinberg, SIL Open Font License 1.1</li><li>Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0, gekürzt</li><li>Orchester: VSCO 2 Community Edition von Versilian Studios und Versilian Community Sample Library, CC0</li><li>Schlagzeug: Virtuosity Drums von Versilian Studios und Karoryfer Samples, CC0. Gitarre: Spanish Classical Guitar von Freepats, CC0. Bass: Black And Blue Basses von Karoryfer Samples, CC0</li><li>Chorstimmen: VocalSet von J. Wilkins, P. Seetharaman, A. Wahl und B. Pardo (2018), 20 echte Sängerinnen und Sänger, CC BY 4.0, geschnitten und auf eine Tonhöhe gezogen</li><li>Mitlaute des Liedtexts: berechnet aus der freien Stimme „Thorsten“ von Thorsten Müller und Dominik Kreutz, CC0</li><li>Lied „Alle Vögel sind schon da“: Volksweise, Text von Hoffmann von Fallersleben, gemeinfrei</li><li>Handschrifterkennung: eigenes neuronales Netz, trainiert mit dem HOMUS-Datensatz von J. Calvo-Zaragoza und J. Oncina (2014), für die Lautstärkezeichen zusätzlich mit freien Handschrift-Schriften von Google Fonts</li><li>Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1</li></ul><p><a href="https://apps.karl-warnecke.de/impressum">Impressum</a> und <a href="https://apps.karl-warnecke.de/datenschutz">Datenschutz</a></p></div>`) },
@@ -1582,7 +1585,7 @@ function help() {
 }
 
 function news() {
-  dialog('Neu in Version 5', '<p>Deine Lieder sind alle noch da, dazu liegt von jedem eine Sicherungskopie vor dem Update.</p><ul><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
+  dialog('Neu in Version 5', '<p>Deine Lieder sind alle noch da, dazu liegt von jedem eine Sicherungskopie vor dem Update.</p><ul><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
 }
 
 // ================= Tastatur =================

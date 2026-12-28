@@ -21,7 +21,7 @@ const probe = (() => {
   const env = Object.fromEntries([...'aeiou'].map((v) => [v, Array(44).fill(-20)]));
   return new Singers({ head: { clips, env, tilt: Array(44).fill(0) }, track: new Int8Array(70), pcm });
 })();
-const { birdSong, choirSong, demoSong } = await load('demo.js');
+const { birdSong, choirSong, demoSong, rockSong } = await load('demo.js');
 const { layout } = await load('layout.js');
 const { songMidi } = await load('midi.js');
 const { songPdf } = await load('pdf.js');
@@ -82,7 +82,7 @@ await test('Liedtext wird zu Lauten', () => {
   assert.equal(say('123 !? –'), '  ');
 });
 await test('Jede Lautverbindung aus den Beispielliedern ist da', () => {
-  for (const s of [birdSong(), choirSong()]) for (const p of phrases(s, M.compile(s))) { const l = '_' + p.notes.map((n) => n.ph).join('').replace(/(.)\1/g, '$1') + '_'; for (let i = 0; i + 1 < l.length; i++) assert.ok(stimme.units.has(l.slice(i, i + 2)), `${l.slice(i, i + 2)} fehlt`); }
+  for (const s of [birdSong(), choirSong(), rockSong()]) for (const p of phrases(s, M.compile(s))) { const l = '_' + p.notes.map((n) => n.ph).join('').replace(/(.)\1/g, '$1') + '_'; for (let i = 0; i + 1 < l.length; i++) assert.ok(stimme.units.has(l.slice(i, i + 2)), `${l.slice(i, i + 2)} fehlt`); }
 });
 await test('Chor singt den Text: Phrasen, Strophen, geliehener Text, Aah', () => {
   const s = birdSong();
@@ -204,6 +204,14 @@ await test('Beispiel für Chor und Orchester', () => {
   assert.deepEqual(M.compile(s).order, [0, 1, 2, 3, 4, 5, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
   const sop = s.parts.find((p) => p.inst === 'soprano').staves[0].id;
   assert.match(M.textOf(s, sop, 0), /^Lei-se fällt der ers-te Schnee,/);
+  layout(s, { width: 90 });
+});
+await test('Rocklied: volle Takte, zwei Strophen, jede Silbe hat ihre Note', () => {
+  const s = rockSong();
+  for (const m of s.measures) for (const l of Object.values(m.ev)) if (l.length) assert.equal(M.used(l), M.capacity(m));
+  assert.deepEqual(JSON.parse(JSON.stringify(copy(s))), JSON.parse(JSON.stringify(s)));
+  assert.equal(M.compile(s).order.length, 38);
+  for (const p of s.parts.slice(0, 4)) for (const v of [0, 1]) { assert.ok(M.sung(s, p.staves[0].id).every((e) => e.ly?.[v]), p.name); assert.match(M.textOf(s, p.staves[0].id, v), /al-le wach\.$/); }
   layout(s, { width: 90 });
 });
 await test('Lautstärken und Gabeln', () => {

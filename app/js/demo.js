@@ -1,4 +1,4 @@
-// Beispiellieder, eigene kleine Kompositionen: „Morgenlicht“ (beim ersten Start) und „Der erste Schnee“ für Chor und Orchester.
+// Beispiellieder, eigene kleine Kompositionen: „Morgenlicht“ (beim ersten Start) „Der erste Schnee“ für Chor und Orchester und das Rocklied „Lauter als der Regen“.
 import { layText, newEvent, newSong, setEnsemble, setSpan, sung, voice } from './model.js';
 
 const STEP = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
@@ -122,3 +122,71 @@ export function birdSong() {
   BIRD_TEXT.forEach((t, v) => choir.forEach((k) => layText(s, sid[k], t, v)));
   return s;
 }
+
+// Rocklied für Chor und Band: eigene Melodie, eigener Text
+const HAT = 'G5.8', BEAT = `[F4+G5].8 ${HAT} [C5+G5].8 ${HAT} [F4+G5].8 [F4+G5].8 [C5+G5].8 ${HAT}`, CRASH = BEAT.replace('[F4+G5]', '[F4+A5]');
+const FILL = `[F4+G5].8 ${HAT} [C5+G5].8 ${HAT} E5.16 E5.16 D5.16 D5.16 A4.16 A4.16 [F4+C5].8`;
+const eight = (a, b = a) => [a, a, a, a, b, b, b, b].map((n) => `${n}.8`).join(' ');
+const pick = (...n) => n.map((x) => `${x}.8`).join(' ');
+// Akkord: Bass, Gitarre gezupft (Strophe), Gitarre geschlagen (Refrain), Klavier rechts und links
+const CHORDS = {
+  Em: ['E2', pick('E3', 'B3', 'E4', 'G4', 'B3', 'G4', 'E4', 'B3'), '[E3+B3+E4+G4]', '[G4+B4+E5]', '[E2+E3]'],
+  D: ['D2', pick('D3', 'A3', 'D4', 'F#4', 'A3', 'F#4', 'D4', 'A3'), '[D3+A3+D4+F#4]', '[F#4+A4+D5]', '[D2+D3]'],
+  Am: ['A2', pick('A2', 'E3', 'A3', 'C4', 'E3', 'C4', 'A3', 'E3'), '[A2+E3+A3+C4]', '[E4+A4+C5]', '[A2+A3]'],
+  C: ['C2', pick('C3', 'G3', 'C4', 'E4', 'G3', 'E4', 'C4', 'G3'), '[C3+G3+C4+E4]', '[E4+G4+C5]', '[C2+C3]'],
+  G: ['G2', pick('G2', 'D3', 'G3', 'B3', 'D3', 'B3', 'G3', 'D3'), '[G2+D3+G3+B3]', '[D4+G4+B4]', '[G2+G3]'],
+  B: ['B1', pick('B2', 'F#3', 'B3', 'D#4', 'F#3', 'D#4', 'B3', 'F#3'), '[B2+F#3+B3+D#4]', '[D#4+F#4+B4]', '[B1+B2]'],
+};
+const RIFF = [pick('E3', 'E3', 'G3', 'E3', 'A3', 'G3', 'E3', 'D3'), pick('E3', 'E3', 'G3', 'E3', 'B3', 'A3', 'G3', 'F#3')];
+const RAIN = {
+  solo: ['B4.4* A4.8 G4.4 A4.4', 'F#4.4 E4.4 D4.2', 'E4.4* E4.8 A4.4 B4.4', 'C5.4 B4.4 G4.2', 'B4.4* B4.8 E5.4 D5.4', 'D5.4 A4.4 F#4.2', 'E4.4* G4.8 C5.4 B4.4', 'B4.4 A4.4 B4.2'],
+  soprano: ['C5.4 C5.4 E5.2', 'A4.4 D5.4 F#5.2', 'G5.4* F#5.8 E5.4 B4.4', 'D5.4 D5.4 B4.2', 'C5.4 C5.4 E5.2', 'D5.4 E5.4 F#5.2', 'F#5.4* E5.8 D#5.4 B4.4', 'E5.4 D5.4 E5.2'],
+  alto: ['G4.4 G4.4 G4.2', 'F#4.4 F#4.4 A4.2', 'B4.4* A4.8 G4.4 G4.4', 'G4.4 G4.4 G4.2', 'G4.4 G4.4 G4.2', 'F#4.4 G4.4 A4.2', 'A4.4* A4.8 F#4.4 F#4.4', 'G4.4 F#4.4 G4.2'],
+  tenor: ['E4.4 E4.4 C4.2', 'D4.4 A3.4 D4.2', 'E4.4* D4.8 B3.4 E4.4', 'B3.4 D4.4 D4.2', 'E4.4 E4.4 C4.2', 'A3.4 B3.4 D4.2', 'D#4.4* B3.8 B3.4 D#4.4', 'B3.4 B3.4 B3.2'],
+  basso: ['C3.4 C3.4 C3.2', 'D3.4 D3.4 D3.2', 'E3.4* E3.8 E3.4 E3.4', 'G3.4 G3.4 G3.2', 'C3.4 C3.4 C3.2', 'D3.4 D3.4 D3.2', 'B2.4* B2.8 B2.4 B2.4', 'E3.4 B2.4 E3.2'],
+};
+const RAIN_TEXT = [
+  'Re-gen fällt auf uns-re Stadt, kei-ner, der noch Far-ben hat. Doch aus ei-nem Fens-ter klingt ei-ne Stim-me, die noch singt.',
+  'Trom-meln ru-fen durch die Nacht, ha-ben Fens-ter auf-ge-macht. Und aus ei-nem wer-den zehn, die auf ih-ren Dä-chern stehn.',
+];
+const RAIN_CHORUS = 'Wir sind laut! Wir sind hier! Je-de Stim-me singt mit mir. Wir sind laut! Macht es nach! Heu-te wer-den al-le wach.';
+export function rockSong() {
+  const choir = ['soprano', 'alto', 'tenor', 'basso'], s = newSong('Lauter als der Regen', { insts: [...choir, 'guitar', 'piano', 'bass', 'drums'], bars: 22, ks: 1, tempo: 92 });
+  s.composer = 'Rocklied, Beispiel für Chor und Band';
+  const by = Object.fromEntries(s.parts.map((p) => [p.inst, p])), id = (k, i = 0) => by[k].staves[i].id, put = (i, sid, t) => parse(s.measures[i], sid, t);
+  by.guitar.vol = 0.85; by.piano.vol = 0.6; by.bass.vol = 0.75; by.drums.vol = 0.66;
+  // Vorspiel: Gitarre allein, dann kommt die Band dazu
+  for (let i = 0; i < 4; i++) {
+    put(i, id('guitar'), RIFF[i % 2]);
+    if (i > 1) { put(i, id('bass'), eight('E2')); put(i, id('drums'), i === 3 ? FILL : CRASH); }
+  }
+  ['Em', 'D', 'Am', 'C', 'Em', 'D', 'C', 'B', 'C', 'D', 'Em', 'G', 'C', 'D', 'B', 'Em'].forEach((c, k) => {
+    const i = k + 4, [low, soft, loud, right, left] = CHORDS[c], ref = k > 7;
+    put(i, id('guitar'), ref ? `${loud}.4 ${loud}.8 ${loud}.8 r.8 ${loud}.8 ${loud}.4` : soft);
+    put(i, id('bass'), ref ? eight(low) : `${low}.4* ${low}.8 ${low}.2`);
+    put(i, id('drums'), k % 8 === 7 ? FILL : k % 8 === 0 ? CRASH : BEAT);
+    put(i, id('piano'), ref ? `${right}.4 ${right}.4 ${right}.4 ${right}.4` : `${right}.1`);
+    put(i, id('piano', 1), ref ? `${left}.2 ${left}.2` : `${left}.1`);
+    if (ref) for (const v of choir) put(i, id(v), RAIN[v][k - 8]); else put(i, id('soprano'), RAIN.solo[k]);
+  });
+  put(20, id('guitar'), RIFF[0]); put(20, id('bass'), eight('E2')); put(20, id('drums'), FILL);
+  put(21, id('guitar'), '[E3+B3+E4+G4].1'); put(21, id('piano'), '[G4+B4+E5].1'); put(21, id('piano', 1), '[E2+E3].1'); put(21, id('bass'), 'E2.1'); put(21, id('drums'), '[F4+A5].1');
+  [[0, 'Vorspiel'], [4, 'Strophe 1 und 2'], [12, 'Refrain'], [20, 'Schluss']].forEach(([i, name]) => { s.measures[i].sec = { name }; });
+  s.measures[4].rs = true; s.measures[19].re = 2;
+  const first = (k, i) => s.measures[i].ev[id(k)][0], last = (k, i) => s.measures[i].ev[id(k)].at(-1);
+  first('soprano', 4).dyn = 'mf'; first('guitar', 0).dyn = 'mf'; first('guitar', 4).dyn = 'mp'; first('piano', 4).dyn = 'mp'; first('bass', 4).dyn = 'mf';
+  for (const k of [...choir, 'guitar', 'piano', 'bass']) first(k, 12).dyn = 'f';
+  for (const k of ['soprano', 'guitar', 'bass']) setSpan(s, first(k, 11).id, last(k, 11).id, '<');
+  for (const k of ['guitar', 'piano', 'bass', 'drums']) last(k, 21).art = ['fe'];
+  RAIN_TEXT.forEach((t, v) => layText(s, id('soprano'), `${t} ${RAIN_CHORUS}`, v));
+  for (const k of ['alto', 'tenor', 'basso']) for (const v of [0, 1]) layText(s, id(k), RAIN_CHORUS, v);
+  s.choir = { k: 'jugend', n: 40, vow: 'a', vi: 0.5, br: 0.5 };
+  return s;
+}
+// Beispiele unter „Meine Lieder“
+export const EXAMPLES = [
+  ['rock', 'Lauter als der Regen', 'Rocklied für Chor, Gitarre, Klavier, Bass und Schlagzeug', rockSong],
+  ['bird', 'Alle Vögel sind schon da', 'Volkslied für vierstimmigen Chor und Klavier', birdSong],
+  ['snow', 'Der erste Schnee', 'Chor und Orchester', choirSong],
+  ['light', 'Morgenlicht', 'Flöte, Klavier, Cello und Schlagzeug', demoSong],
+];
