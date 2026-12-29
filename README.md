@@ -51,6 +51,7 @@ Reine ES-Module ohne Pakete. `build.mjs` kopiert `app/` nach `dist/` und trägt 
 | `app/js/ueben.js` | Übemodus: eigene Stimme vorn, langsamer, Stelle in Schleife, Anfangston |
 | `app/js/werkstatt.js`, `app/js/horcher.js`, `app/js/summwerk.js` | Summ-Werkstatt: Mikrofon, Anzeige, Verbessern, Einfügen; Aufnahme (AudioWorklet) und Auswertung (Worker) |
 | `app/js/summen.js` | Tonhöhe, Töne, Tonart, Tempo und Rhythmus aus einer Aufnahme erkennen, dazu Mundschlagzeug. Reine Rechnung, ohne Browser prüfbar |
+| `app/js/takte.js` | Werkzeug „Kopieren“: Takte antippen und auf andere Instrumente ziehen |
 | `app/js/foto.js`, `app/js/blattwerk.js` | Noten fotografieren: Bild holen oder einfügen, Ergebnis mit dem Foto vergleichen, ins Lied schreiben; Rechnung im Hintergrund |
 | `app/js/zeilen.js`, `app/js/blatt.js` | im Foto die Notenlinien finden, auch schief, schattig oder gewölbt, und jede Zeile gerade ziehen |
 | `app/js/blattnetz.js`, `app/js/blattgewichte.js` | kleines neuronales Netz, das die Zeichen einer Zeile findet (Gewichte erzeugt mit `tools/noten/`) |

@@ -403,6 +403,15 @@ dialog::backdrop { background: #0a2d34b0; }
 #b-info { margin: 12px 0 0; }
 .btn[aria-pressed='true'] { background: var(--case); color: #fff; }
 .btns.end { position: sticky; bottom: -22px; margin: 8px -22px -22px; padding: 12px 22px 18px; background: #f4f8f7; box-shadow: 0 -1px 0 var(--line); }
+/* ---------- Takte kopieren ---------- */
+.tk { position: absolute; border-radius: 10px; pointer-events: none; }
+.tk.von { background: #e3b04a33; box-shadow: inset 0 0 0 2.5px var(--brass); }
+.tk.nach { background: #007a8a1c; box-shadow: inset 0 0 0 2.5px var(--sel); }
+.tk i { position: absolute; left: 50%; display: grid; place-items: center; width: 34px; height: 34px; margin-left: -17px; border-radius: 50%; background: var(--brass); color: var(--case-3); box-shadow: 0 2px 6px #0a2d3455; }
+.tk .up { top: -17px; } .tk .down { bottom: -17px; } .tk i .ui { width: 20px; height: 20px; }
+.card .what.tk-what { max-width: min(300px, 74vw); } .card:has(.tk-what:only-child) { width: max-content; } .tk-what:only-child { white-space: normal; } .card .tb { white-space: nowrap; flex: none; }
+.tk-list { display: grid; gap: 2px; margin: 10px 0 14px; max-height: 46dvh; overflow: auto; }
+
 /* ---------- Noten fotografieren ---------- */
 .foto-stage { position: relative; height: clamp(200px, 40dvh, 360px); border-radius: 14px; background: var(--case-3); overflow: hidden; }
 .foto-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -419,7 +428,7 @@ dialog::backdrop { background: #0a2d34b0; }
 .foto-bad { max-height: 104px; overflow: auto; } .foto-bad button { border-color: var(--felt); }
 @media (max-width: 620px) { .hum-stage { height: clamp(170px, 27dvh, 240px); } .hum-ctl .cols, .cols:has(#b-mel) { grid-template-columns: 1fr 1fr; gap: 0 10px; } .styles { grid-template-columns: 1fr 1fr; } .styles button { grid-template-columns: 1fr; justify-items: start; align-content: start; gap: 4px; } .styles b { align-self: start; } .styles .inst { grid-row: auto; width: 30px; height: 30px; } .styles small { font-size: 12px; } .btns.end .btn { flex: 1; padding: 0 8px; } }
 
-@media (max-width: 1320px) { .tools { gap: 5px; } .tools .grp { padding-left: 5px; } .tools .val { width: 38px; } .seg button { padding: 0 8px; } .zoomv { min-width: 42px; } #more .tb span { display: none; } .signs { gap: 6px; } .signs .grp { padding-left: 6px; } .signs .val.wide { width: 41px; } .signs .tb { padding: 0 7px; gap: 5px; } }
+@media (max-width: 1320px) { .seg button:is([data-mode='select'], [data-mode='write'], [data-mode='erase']):not([aria-pressed='true']) span { display: none; } .tools { gap: 5px; } .tools .grp { padding-left: 5px; } .tools .val { width: 38px; } .seg button { padding: 0 8px; } .zoomv { min-width: 42px; } #more .tb span { display: none; } .signs { gap: 6px; } .signs .grp { padding-left: 6px; } .signs .val.wide { width: 41px; } .signs .tb { padding: 0 7px; gap: 5px; } }
 @media (max-width: 1200px) { .transport .wide:not(.brass) span { display: none; } .mixtop .tb { font-size: 13px; padding-inline: 8px; gap: 6px; } }
 @media (max-width: 1100px) { .saved:not(.bad) { display: none; } .mixer { width: 236px; } }
 @media (max-width: 860px) {

@@ -157,6 +157,17 @@ export function singOctave(midis, inst) {
   for (let o = -60; o <= 60; o += 12) { let v = Math.abs(o) * 0.02 * midis.length; for (const m of midis) v += Math.max(0, lo - m - o, m + o - hi); if (v < c) { c = v; best = o; } }
   return best;
 }
+// Umfang einer Notenzeile. Bei zwei Händen bekommt jede ihre Hälfte.
+export function staffRange(inst, clef, two) {
+  const [lo, hi] = WIDE[inst] || RANGE[inst] || [36, 96];
+  return two ? (clef.startsWith('bass') ? [lo, 64] : [53, hi]) : [lo, hi];
+}
+// Oktaven, um die eine Melodie rücken muss, damit das Instrument sie spielen kann. Passt sie schon, bleibt sie, wo sie ist.
+export function octaveInto(midis, [lo, hi]) {
+  let best = 0, c = Infinity;
+  for (let o = -5; o <= 5; o++) { let v = Math.abs(o) * 0.1 * midis.length; for (const m of midis) { const x = m + o * 12; v += Math.max(0, lo - x, x - hi); } if (v < c - 1e-9) { c = v; best = o; } }
+  return best;
+}
 export function octaveFor(midis, inst) {
   const [lo, hi] = RANGE[inst] || [48, 84], mid = (lo + hi) / 2 + (hi - lo > 26 ? -2 : 0);
   let best = 0, c = Infinity;

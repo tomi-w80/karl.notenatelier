@@ -514,6 +514,46 @@ export function duplicateSection(song, i, after = i, { name, text = true } = {})
   });
   return at;
 }
+// ---------- Takte einer Stimme zu anderen Stimmen oder an eine andere Stelle kopieren ----------
+export function takeBars(song, sid, a, b) {
+  const st = staffById(song, sid), ms = song.measures.slice(a, b + 1);
+  return { clef: st.clef, fam: INSTRUMENTS[st.part.inst].fam, bars: ms.map((m) => ({ cap: capacity(m), l: JSON.parse(JSON.stringify(m.ev[sid] || [])) })) };
+}
+export const barMidis = (clip) => clip.bars.flatMap((x) => x.l.flatMap((e) => e.n.map((n) => noteMidi(n, clip.clef))));
+// Passt das? Schlagzeug hat keine Tonhöhen, da gehen nur Pausen hin und her
+export const barsFit = (clip, clef) => (clip.clef === 'perc') === (clef === 'perc') || clip.bars.every((x) => x.l.every(isRest));
+// Ersetzt die Takte ab `at` in der Zeile sid. oct: Oktaven höher oder tiefer. Liefert die neuen Zeichen.
+export function putBars(song, clip, sid, at, oct = 0) {
+  const st = staffById(song, sid), end = at + clip.bars.length, fam = INSTRUMENTS[st.part.inst].fam, ms = song.measures;
+  if (!barsFit(clip, st.clef) || clip.bars.some((x, i) => !ms[at + i] || capacity(ms[at + i]) !== x.cap)) return null;
+  const then = stateAt(song, sid, end), shift = st.clef === 'perc' ? 0 : ((CLEFS[clip.clef].shift - CLEFS[st.clef].shift) / 12 + oct) * 7, out = [];
+  cutSpans(lineOf(song, sid), (x) => x.mi < at);
+  cutSpans(lineOf(song, sid), (x) => x.mi < end);
+  clip.bars.forEach((x, i) => {
+    const l = JSON.parse(JSON.stringify(x.l));
+    for (const e of l) {
+      e.id = uid();
+      if (fam !== clip.fam) delete e.tq; // Zupfen gibt es nicht auf der Posaune
+      if (fam !== 'chor') delete e.ly;
+      for (const n of e.n) { n.s += shift; while (n.s > 68) n.s -= 7; while (n.s < 1) n.s += 7; }
+      sortNotes(e);
+      out.push(e);
+    }
+    if (l.length) ms[at + i].ev[sid] = l; else delete ms[at + i].ev[sid];
+  });
+  // Bögen und Gabeln, die in der Vorlage über den Rand hinausgehen
+  for (const [kind, a, b] of [['hp', 'hp', 'hpe'], ['sl', 'sl', 'sle']]) {
+    const line = out.map((e) => ({ e })), p = pairs(line, kind), from = new Set(p.map((x) => x[0])), to = new Set(p.map((x) => x[1]));
+    line.forEach((x, k) => { if (!from.has(k)) delete x.e[a]; if (!to.has(k)) delete x.e[b]; });
+  }
+  // Haltebögen am Rand nur, wenn dahinter wirklich derselbe Ton kommt
+  for (const mi of [at - 1, end - 1]) {
+    const next = ms[mi + 1]?.ev[sid]?.[0];
+    for (const n of ms[mi]?.ev[sid]?.at(-1)?.n || []) if (n.t && !next?.n.some((z) => z.s === n.s && z.a === n.a)) delete n.t;
+  }
+  keepState(song, sid, end, then);
+  return out;
+}
 function cutSpans(line, before) {
   for (const [kind, a, b] of [['hp', 'hp', 'hpe'], ['sl', 'sl', 'sle']]) for (const [x, y] of pairs(line, kind)) if (before(line[x]) && !before(line[y])) { delete line[x].e[a]; delete line[y].e[b]; }
 }
