@@ -380,6 +380,7 @@ dialog::backdrop { background: #0a2d34b0; }
 .hum-edit { min-height: 58px; display: grid; align-items: center; } .hum-edit p { margin: 0; } .hum-edit .chips { margin: 8px 0; } .hum-edit .chips button { display: inline-flex; align-items: center; gap: 6px; }
 .hum-edit .hum-count output { min-width: 0; white-space: nowrap; font: 700 16px/1 Hanken, system-ui, sans-serif; } .hum-count { flex-wrap: nowrap; }
 .hum-edit output { align-self: center; min-width: 52px; font: 700 24px/1 OldStandard, Georgia, serif; }
+.hum-key { display: grid; grid-template-columns: minmax(170px, auto) 1fr; align-items: end; gap: 4px 18px; margin-top: 14px; } .hum-key:empty { display: none; } .hum-key .field, .hum-key p { margin: 0; } .hum-key select { font: 700 21px/1.2 OldStandard, Georgia, serif; } .hum-key p { padding-bottom: 10px; }
 .hum-who { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
 .hum-who button { flex: none; display: grid; justify-items: center; gap: 4px; min-width: 88px; padding: 10px 8px 8px; border: 0; border-radius: 12px; background: #fff; font-weight: 600; font-size: 13px; scroll-snap-align: center; }
 .hum-who .inst { width: 34px; height: 34px; color: var(--case); }
