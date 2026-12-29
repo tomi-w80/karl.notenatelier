@@ -243,7 +243,7 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
       const T = rows.flatMap((q) => q.times).sort((x, y) => y.p - x.p)[0], K = rows.flatMap((q) => q.keys), thin = b.X - a.X < sys[si][0].s * 6, some = rows.some((q) => q.notes.some((n) => !thin || n.p > 0.5) || q.rests.some((n) => !thin || n.p > 0.6));
       if (K.length * 2 >= many && some) key = vote(K.map((k) => k.ks));
       if (T && (some || e + 2 === edges.length)) ts = T;
-      if (!some) { if (b.X - a.X < sys[si][0].s * 5 || !edges[e + 2] && e) { if (raw.length && b.k.includes('zu')) raw[raw.length - 1].re = 1; if (b.k.includes('auf')) b.k = ['auf']; continue; } }
+      if (!some) { if (b.X - a.X < sys[si][0].s * 5 || !e && b.X - left < sys[si][0].s * (Math.max(...r.map((z) => z.start)) / LINE + 4) || !edges[e + 2] && e) { if (raw.length && b.k.includes('zu')) raw[raw.length - 1].re = 1; if (b.k.includes('auf')) b.k = ['auf']; continue; } }
       raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu') });
     }
   });

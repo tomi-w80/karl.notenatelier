@@ -10,15 +10,15 @@ const FREUDE='f4#/4 f4#/4 g4/4 a4/4 | a4/4 g4/4 f4#/4 e4/4 | d4/4 d4/4 e4/4 f4#/
 await p.click('#b-foto');ok(await S(()=>document.querySelector('#f-cam').getAttribute('capture')==='environment'),'Knopf „Fotografieren“ öffnet die Kamera');
 const t=Date.now();await p.setInputFiles('#f-pic',freude);await fertig();console.log('     gelesen in',Date.now()-t,'ms');
 ok(await S(()=>/^62 Töne in 16 Takten/.test(document.querySelector('.foto-sum').textContent)),'62 Töne in 16 Takten gelesen',await S(()=>document.querySelector('.foto-sum').textContent.slice(0,60)));
-await p.click('.foto-sheet .ev >> nth=30');ok(await S(()=>!!document.querySelector('.foto-sheet .here')),'Tippen auf einen Takt zeigt das Foto dazu');
+await p.locator('.foto-sheet .ev >> nth=30').click({force:true});ok(await S(()=>!!document.querySelector('.foto-sheet .here')),'Tippen auf einen Takt zeigt das Foto dazu');
 await p.click('.foto [data-inst=violin]');await p.click('[data-a=play]');await W(1500);ok(await S(()=>!!document.querySelector('.foto-sheet .on')),'Vorschau spielt mit dem gewählten Instrument');
 await p.fill('#f-title','Freude');await p.click('[data-a=in]');await p.waitForFunction(()=>atelier.song.title==='Freude');
 let a=await noten();ok(a.length===1&&a[0]===FREUDE,'jede Note stimmt',a[0]===FREUDE?'':a.join('\n'));ok(await S(()=>{const m=atelier.song.measures[0];return m.ts.join('/')==='4/4'&&m.ks===2&&atelier.song.parts[0].inst==='violin'}),'4/4-Takt, D-Dur, Violine');
 // ---- Klavier mit zwei Händen ans Ende des Lieds ----
-await newSong(p,'Mein Klavier',['piano'],{bars:2});await p.click('#b-foto');await p.setInputFiles('#f-pic',klavier);await fertig();await p.selectOption('#f-to','hier');await p.click('[data-a=in]');await W(600);
+await newSong(p,'Mein Klavier',['piano'],{bars:4});await p.click('#b-foto');await p.setInputFiles('#f-pic',klavier);await fertig();await p.selectOption('#f-to','hier');await p.click('[data-a=in]');await W(600);
 a=await noten();ok(a.length===2,'zwei Hände in zwei Zeilen',a.length);const R='c5/4 a4/4 f4/4 | g4/8 a4/8 b4b/4 d5/4 | c5/4 b4/4 c5/4 | a4/2 r/4 | f5/4 e5/4 d5/4 | c5/8 d5/8 a4/4 f4/4 | g4/4 e4/4 c4/4 | f4/2 r/4',L='f3/4 a3+c4/4 a3+c4/4 | b2b/4 f3+b3b/4 f3+b3b/4 | c3/4 e3+b3b/4 e3+b3b/4 | f3/4 a3+c4/4 r/4 | b2b/4 d3+f3+b3b/4 d3+f3+b3b/4 | f3/4 a3+c4/4 a3+c4/4 | c3/4 e3+b3b/4 e3+b3b/4 | f2+f3/2 r/4';
 ok(a[0]===R,'rechte Hand stimmt',a[0]===R?'':a[0]);ok(a[1]===L,'linke Hand stimmt',a[1]===L?'':a[1]);
-ok(await S(()=>atelier.song.measures.length===8&&atelier.song.measures[0].ts.join()==='3,4'),'leeres Lied: Noten stehen am Anfang');await p.click('#b-undo');await W(300);ok(await S(()=>atelier.song.measures.length===2),'Rückgängig nimmt alles weg');
+ok(await S(()=>atelier.song.measures.length===8&&atelier.song.measures[0].ts.join()==='3,4'),'leeres Lied: Noten stehen am Anfang');await p.click('#b-undo');await W(300);ok(await S(()=>atelier.song.measures.length===4),'Rückgängig nimmt alles weg');
 // ---- Einfügen aus der Zwischenablage, anhängen ----
 const bild=fs.readFileSync(freude).toString('base64');
 await S(async b=>{const f=new File([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],'x.jpg',{type:'image/jpeg'}),d=new DataTransfer();d.items.add(f);document.body.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))},bild);
