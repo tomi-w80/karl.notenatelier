@@ -1,6 +1,7 @@
 // Summen → Noten. Rechnet nur mit Zahlen, ohne Mikrofon und Oberfläche, damit alles ohne Browser prüfbar ist.
 //   track(x)            Tonhöhe, Lautstärke und Klangwechsel alle 10 ms
 //   findNotes(track)    einzelne Töne mit Anfang, Ende und Höhe
+//   findTapped(track, taps) dasselbe, wenn beim Singen zu jedem Ton getippt wurde: ein Tipp, ein Ton
 //   readMelody(notes)   welche Noten und welche Tonart gemeint sind, aus der ganzen Melodie gelesen
 //   fitRhythm(notes)    Tempo finden und jeden Ton auf Zählzeiten setzen
 //   removeOwn(x, ref)   zieht ab, was die App beim Aufnehmen selbst gespielt hat
@@ -206,9 +207,9 @@ function tuning(list) {
   return Math.hypot(re, im) > 1e-9 ? Math.atan2(im, re) / (2 * Math.PI) : 0;
 }
 // Regler „Weniger Töne … Mehr Töne“: Wie deutlich muss ein neuer Ton sein?
-const FINE = { '-2': 2.6, '-1': 1.6, 0: 1, 1: 0.3, 2: 0.12 };
-export function findNotes(T, { minLen = 0.09, fine = 0 } = {}) {
-  const { n, m, db, hop } = T, sm = new Float32Array(n), more = FINE[fine] ?? 1;
+const FINE = { '-4': 9, '-3': 5, '-2': 2.6, '-1': 1.6, 0: 1, 1: 0.25, 2: 0.06 };
+function prepare({ n, m, db }) {
+  const sm = new Float32Array(n);
   for (let i = 0; i < n; i++) if (m[i]) { const w = []; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) if (m[k]) w.push(m[k]); sm[i] = median(w); }
   // Wie deutlich setzt hier ein neuer Ton an? Beim „da“ oder „la“ fällt die Lautstärke kurz ab, ein Wackeln der Stimme ist langsamer.
   const soft = new Float32Array(n), dip = new Float32Array(n);
@@ -221,6 +222,10 @@ export function findNotes(T, { minLen = 0.09, fine = 0 } = {}) {
     for (let k = i + 1; k <= Math.min(n - 1, i + REACH); k++) b = Math.max(b, soft[k]);
     dip[i] = Math.max(0, Math.min(a - soft[i], (b - soft[i]) * 0.9));
   }
+  return { sm, dip };
+}
+export function findNotes(T, { minLen = 0.09, fine = 0 } = {}) {
+  const { n, hop } = T, { sm, dip } = prepare(T), more = FINE[fine] ?? 1;
   let list = [];
   for (let i = 0; i < n;) { // Bögen: gesungene Stücke, zwischen denen höchstens 0,12 s nichts klingt
     if (!sm[i]) { i++; continue; }
@@ -230,18 +235,62 @@ export function findNotes(T, { minLen = 0.09, fine = 0 } = {}) {
     i = end;
   }
   list = list.filter((q) => (q.b - q.a) * hop >= minLen);
+  return finish(T, list);
+}
+function finish({ db, hop }, list, all = false) {
   // Leise Reste (Atmen, Räuspern) weg
   const loud = (q) => { let s = -99; for (let i = q.a; i < q.b; i++) s = Math.max(s, db[i]); return s; }, ref = median(list.map(loud));
-  list = list.filter((q) => loud(q) > ref - 20);
+  if (!all) list = list.filter((q) => loud(q) > ref - 20);
   const off = drifting(list.filter((q) => q.b - q.a > 8).map((q) => ({ i: (q.a + q.b) / 2, m: q.m, w: Math.min(40, q.b - q.a) })));
   const notes = list.map((q) => { const raw = q.m - off((q.a + q.b) / 2); return { s: q.a * hop + 0.03, e: q.b * hop + 0.03, raw, midi: Math.round(raw), db: loud(q) }; });
   return { notes, tune: off(0), key: readMelody(notes) };
+}
+// taps: Zeiten in Sekunden, an denen beim Singen getippt wurde. Zu jedem Tipp gehört genau ein Ton, dazwischen darf die Stimme rutschen, wie sie will.
+// Finger und Stimme sind nie ganz gleichzeitig, darum wird der wirkliche Anfang in der Nähe gesucht. fast: gröber, fürs Mithören
+export function findTapped(T, taps, { fast = false } = {}) {
+  const { n, hop } = T, { sm, dip } = prepare(T), at = [...taps].sort((a, b) => a - b).filter((t, i, l) => !i || t - l[i - 1] > 0.09).map((t) => (t - 0.03) / hop).filter((t) => t > -30 && t < n + 10);
+  const next = new Int32Array(n + 1).fill(n), voiced = new Int32Array(n + 1); // nächste Stelle mit Ton, Zahl der Stellen mit Ton
+  for (let i = n - 1; i >= 0; i--) next[i] = sm[i] ? i : next[i + 1];
+  for (let i = 0; i < n; i++) voiced[i + 1] = voiced[i] + (sm[i] ? 1 : 0);
+  const onset = (i) => { if (i > 0 && !sm[i - 1]) return sm[i] ? 1 : 0; let d = 0; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) d = Math.max(d, dip[k]); return Math.max(0, Math.min(1, (d - C.dipFrom) / (C.dipTo - C.dipFrom))); };
+  // Wie viel zu früh oder zu spät wird im Mittel getippt? (auch das Mikrofon braucht etwas Zeit)
+  const starts = findNotes(T).notes.map((q) => (q.s - 0.03) / hop), off = at.map((t) => starts.reduce((b, s) => (Math.abs(s - t) < Math.abs(b) ? s - t : b), 99)).filter((v) => Math.abs(v) < 32), late = off.length > 2 ? Math.max(-20, Math.min(20, median(off))) : 0;
+  const spots = at.map((t) => { // mögliche Anfänge, nach vorne und hinten 0,24 s
+    const out = new Set(), step = fast ? 5 : 2;
+    for (let i = -24; i <= 24; i += step) { const k = Math.round(t + late + i); if (k >= 0 && k < n) out.add(next[k] - k < 12 && next[k] < n ? next[k] : k); }
+    return [...out].map((i) => ({ i, own: 1.5 * ((i - t - late) / 11) ** 2 - 7 * onset(i) }));
+  });
+  // Ein Ton klingt bis zum nächsten Tipp oder bis die Stimme länger schweigt
+  const stop = (a, b) => { let end = a, i = a; while (i < b && i - end < 13) { if (sm[i]) end = i + 1; i++; } return end; };
+  const seg = (a, b) => { const z = stop(a, b); if (z - a < 5) return { cost: 45, z }; const q = fitTone(sm, a, z); return { cost: q.cost + (voiced[b] - voiced[z]) * 0.3 + (z - a < 9 ? 6 : 0), z, m: q.m }; };
+  let way = [{ cost: 0, was: null }];
+  spots.forEach((l) => {
+    const now = l.map((s) => {
+      let best = null;
+      for (const p of way) {
+        if (!p.s) { best = { cost: s.own, was: null, s }; break; }
+        if (s.i - p.s.i < 7) continue;
+        const g = seg(p.s.i, s.i), cost = p.cost + s.own + g.cost;
+        if (!best || cost < best.cost) best = { cost, was: p, s, g };
+      }
+      return best;
+    }).filter(Boolean);
+    if (now.length) way = now; // sonst: zwei Tipps auf denselben Ton
+  });
+  const list = [];
+  if (at.length) {
+    let last = null;
+    for (const p of way) { if (!p.s) continue; const g = seg(p.s.i, n), cost = p.cost + g.cost - (voiced[n] - voiced[g.z]) * 0.3; if (!last || cost < last.cost) last = { p, g, cost }; }
+    for (let p = last?.p, g = last?.g; p; g = p.g, p = p.was) if (g.m) list.unshift({ a: p.s.i, b: g.z, m: g.m });
+  }
+  return finish(T, list, true);
 }
 const REACH = 9; // so viele Hundertstel um eine Stelle herum zählen für einen neuen Ansatz
 // Preise, abgestimmt an echten Aufnahmen und künstlichen Summern: base für jeden Ton, gain zurück bei hörbarem Ansatz (Lautstärke fällt um dipFrom … dipTo dB),
 // short für sehr kurze Töne. head und tail: Hundertstel am Anfang und Ende, die nur mit edge zählen. tol: so viel darf die Stimme wackeln.
 // glide: Aufschlag, wenn die Stimme ohne neuen Ansatz nur weitergleitet und nirgends wenigstens still Hundertstel stehen bleibt
-const C = { base: 10, gain: 5, gapHit: 0.35, dipFrom: 1.5, dipTo: 4.5, short: 9, edge: 0.22, head: 24, tail: 16, tol: 0.35, glide: 8, still: 6 };
+// pass: Aufschlag für Zwischentöne, also Töne ohne eigenen Ansatz, die kürzer als need Hundertstel gehalten werden. wob: weniger als so viele Halbtöne ist nur Wackeln
+const C = { base: 10, gain: 5, gapHit: 0.35, dipFrom: 1.5, dipTo: 4.5, short: 9, edge: 0.22, head: 24, tail: 16, tol: 0.35, glide: 8, still: 6, pass: 14, need: 18, wob: 0.9 };
 // Ein Bogen → Töne. Gesucht ist die Aufteilung, die am wenigsten kostet: Jeder zusätzliche Ton kostet, außer er setzt hörbar neu an.
 // Anfang und Ende eines Tons zählen kaum mit, denn dort rutscht jede Stimme hinein und heraus.
 function arc(sm, dip, a, b, more) {
@@ -274,9 +323,10 @@ function arc(sm, dip, a, b, more) {
       if (p) {
         const d = Math.abs(q.m - p.m), hit = hits[i];
         c += p.cost + (C.base * (1 - hit) - C.gain * hit) * more ** (hit < 0.7 ? 1 : 0.3) + (d < 0.6 && hit < 0.35 ? 14 : 0) // gleicher Ton ohne neuen Ansatz ist kein neuer Ton
-          + C.glide * more * (1 - hit) * (2 - q.still - p.still);
+          + C.glide * more * (1 - hit) * (2 - q.still - p.still) + (d < C.wob && hit < 0.35 ? 10 * more : 0)
+          + C.pass * more * (1 - hit) * (Math.max(0, 1 - q.hold / C.need) + Math.max(0, 1 - p.hold / C.need));
       }
-      if (c < best[j] + 25) lead[j].push({ cost: c, m: q.m, still: q.still, a: cuts[i], b: z, was: p });
+      if (c < best[j] + 25) lead[j].push({ cost: c, m: q.m, still: q.still, hold: q.hold, a: cuts[i], b: z, was: p });
       if (c < best[j]) best[j] = c;
     }
     if (lead[j].length > 24) lead[j] = lead[j].sort((x, y) => x.cost - y.cost).slice(0, 12);
@@ -293,7 +343,7 @@ function fitTone(sm, a, b) {
     const x = i - a, y = b - 1 - i, edge = x < h ? C.edge + (1 - C.edge) * (x / h) ** 2 : y < t ? C.edge + (1 - C.edge) * (y / t) ** 2 : 1, s = i > a + 1 && i < b - 2 && sm[i - 2] && sm[i + 2] ? Math.abs(sm[i + 2] - sm[i - 2]) : 0.3;
     v.push(sm[i]); w.push([edge, edge / (1 + (s / 0.35) ** 2)]);
   }
-  if (!v.length) return { m: 0, cost: 99, still: 0 };
+  if (!v.length) return { m: 0, cost: 99, still: 0, hold: 0 };
   let top = -1, m = v[0];
   const jump = Math.max(1, Math.floor(v.length / 24));
   for (let k = 0; k < v.length; k += jump) { let s = 0; for (let i = 0; i < v.length; i++) { const d = Math.abs(v[i] - v[k]); if (d < 0.8) s += w[i][1] * (1 - (d / 0.8) ** 2); } if (s > top) { top = s; m = v[k]; } }
@@ -303,7 +353,7 @@ function fitTone(sm, a, b) {
   for (let i = 0; i < v.length; i++) { const d = Math.abs(v[i] - m), o = Math.abs(d - 12) < 0.8 ? 0.7 : Math.min(2, Math.max(0, d - C.tol)); cost += o * w[i][0]; }
   let still = 0; // so lange bleibt die Stimme auf dem Ton stehen
   for (let i = a + 4; i < b - 4; i++) if (sm[i - 4] && sm[i + 4] && Math.abs(sm[i + 4] - sm[i - 4]) < 0.3 && Math.abs(sm[i] - m) < 0.6) still++;
-  return { m, cost, still: Math.min(1, still / C.still) };
+  return { m, cost, hold: still, still: Math.min(1, still / C.still) };
 }
 
 // ---------- Melodie lesen ----------

@@ -582,6 +582,20 @@ await test('Summen: tiefe Stimme rutscht nicht in die Oktave darunter', () => {
   ton.forEach((m, k) => { for (let i = 0; i < 50; i++) { const still = i > 44; db.push(still ? -80 : -20); cands.push(still ? [] : [{ m, bad: k === 2 ? 0.2 : 0.05 }, { m: m - 12, bad: k === 2 ? 0.08 : 0.3 }]); } });
   assert.deepEqual(Summ.findNotes(Summ.trace({ db, cands })).notes.map((n) => n.midi), ton);
 });
+await test('Summen mit Mittippen: ein Tipp, ein Ton, auch wenn ungenau getippt wird', () => {
+  for (const [name, wild, spaet] of [['voegel', 1.6, 0.08], ['freude', 2.2, -0.07], ['walzer', 1.6, 0]]) {
+    const { x, ref } = summ(LIEDER[name], { seed: 6, wild, bpm: 92, art: 'mm' }), T = Summ.track(x), taps = ref.map((r, i) => r.s + spaet + ((i * 37) % 11 - 5) * 0.012), N = Summ.findTapped(T, taps).notes;
+    assert.equal(N.length, ref.length, name);
+    assert.ok(N.filter((n, i) => Math.abs(n.s - ref[i].s) < 0.12).length >= ref.length - 1, `${name}: Anfang`);
+    assert.ok(N.filter((n, i) => n.midi + 12 === ref[i].soll).length >= ref.length - 2, `${name}: ${N.map((n) => n.midi + 12)}`);
+    // Doppelt getippt, vor dem Singen und danach: Es kommt nichts dazu
+    assert.equal(Summ.findTapped(T, [0.02, ...taps, taps[2] + 0.03, x.length / 16000 + 1]).notes.length, ref.length, `${name}: überzählige Tipps`);
+  }
+  // Rutschen zwischen zwei Tönen mit kurzem Zögern: ohne eigenen Tipp keine Note
+  const m = [...Array(60).fill(60), ...Array(16).fill(57.5), ...Array(60).fill(55)], r = Summ.findTapped({ n: m.length, m: Float32Array.from(m), db: new Float32Array(m.length).fill(-20), hop: 0.01 }, [0.03, 0.72]).notes;
+  assert.deepEqual(r.map((n) => n.midi), [60, 55]);
+  assert.equal(Summ.findTapped(Summ.track(new Float32Array(32000)), [0.2, 0.5, 1]).notes.length, 0);
+});
 await test('Summen: die Melodie wird im Ganzen gelesen, mit Tonart', () => {
   const lies = (raw, ks = null) => { const n = raw.map((r, i) => ({ raw: r, s: i * 0.5, e: i * 0.5 + 0.45 })); return { key: Summ.readMelody(n, ks), n }; };
   const falsch = { alt: 0, neu: 0 };

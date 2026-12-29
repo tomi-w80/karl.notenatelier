@@ -369,6 +369,9 @@ dialog::backdrop { background: #0a2d34b0; }
 .hum-ctl { padding-top: 16px; } .hum[data-s='result'] .hum-ctl { padding-top: 0; }
 .hum-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; }
 .hum-go { display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 236px; min-height: 68px; margin: 6px auto 14px; padding: 0 34px; border: 0; border-radius: 34px; background: var(--felt); color: #fff; font-size: 20px; font-weight: 700; }
+.hum-tap { display: grid; align-content: center; justify-items: center; gap: 6px; width: 100%; min-height: clamp(120px, 20dvh, 180px); margin: 0 0 16px; padding: 14px 20px; border: 3px solid var(--brass); border-radius: 14px; background: #fff; color: var(--case); text-align: center; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.hum-tap b { font: 700 24px/1.2 OldStandard, Georgia, serif; } .hum-tap span { max-width: 46ch; font-size: 14px; text-wrap: balance; }
+.hum-tap.hit { animation: tapped .28s ease-out; } @keyframes tapped { from { background: var(--brass); } }
 .hum-go .ui { width: 30px; height: 30px; }
 .hum-go.on { background: var(--case); }
 .btns.mid { justify-content: center; } .dbody p.mid { margin: 14px auto 0; text-align: center; }
