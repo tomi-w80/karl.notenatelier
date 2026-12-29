@@ -413,9 +413,9 @@ dialog::backdrop { background: #0a2d34b0; }
 .foto-ctl { padding-top: 14px; } .foto progress { display: block; width: 100%; height: 12px; margin: 4px 0 16px; accent-color: var(--case); }
 .foto .mid { justify-content: center; }
 .tips { display: grid; gap: 4px; width: fit-content; max-width: 66ch; margin: 18px auto 12px; padding-left: 20px; } .foto[data-s='start'] .note { text-align: center; margin-inline: auto; }
-.foto-sheet { margin-bottom: 14px; max-height: 40dvh; } .foto-sum { margin: 14px 0 10px; }
-.foto-sheet .doubt, .foto-sheet .doubt .l { fill: var(--felt); stroke: var(--felt); }
-.foto-sheet .here, .foto-sheet .here .l { fill: var(--sel); stroke: var(--sel); }
+.foto-sheet { margin-bottom: 14px; max-height: 40dvh; } .foto .foto-sum { margin: 16px 0 10px; }
+.foto-sheet .doubt { fill: var(--felt); } .foto-sheet .doubt .l { stroke: var(--felt); }
+.foto-sheet .here { fill: var(--sel); } .foto-sheet .here .l { stroke: var(--sel); }
 .foto-bad { max-height: 104px; overflow: auto; } .foto-bad button { border-color: var(--felt); }
 @media (max-width: 620px) { .hum-stage { height: clamp(170px, 27dvh, 240px); } .hum-ctl .cols, .cols:has(#b-mel) { grid-template-columns: 1fr 1fr; gap: 0 10px; } .styles { grid-template-columns: 1fr 1fr; } .styles button { grid-template-columns: 1fr; justify-items: start; align-content: start; gap: 4px; } .styles b { align-self: start; } .styles .inst { grid-row: auto; width: 30px; height: 30px; } .styles small { font-size: 12px; } .btns.end .btn { flex: 1; padding: 0 8px; } }
 
