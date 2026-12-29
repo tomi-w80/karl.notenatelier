@@ -45,6 +45,30 @@ await test('Beispiellied hat volle Takte', () => {
   const s = demoSong();
   for (const m of s.measures) for (const l of Object.values(m.ev)) if (l.length) assert.equal(M.used(l), M.capacity(m));
 });
+await test('Takte zu anderen Instrumenten kopieren', async () => {
+  const Q = await load('satz.js'), s = M.newSong('x', { insts: ['flute', 'trombone', 'sax', 'drums', 'tenor', 'viola'], bars: 4 }), sid = Object.fromEntries(s.parts.map((p) => [p.inst, p.staves[0].id])), N = (d, st, a = 0) => M.newEvent(d, 0, [{ s: st, a }]);
+  s.measures[0].ev[sid.flute] = [N(1, 42)];
+  const A = s.measures[1].ev[sid.flute] = [N(4, 42), N(4, 45, 1), { ...N(8, 44), dyn: 'p', sl: true, ly: ['la'] }, { ...N(8, 43), sle: true }, N(4, 42)], B = s.measures[2].ev[sid.flute] = [N(2, 42), { ...N(2, 40), hp: '<' }];
+  A[4].n[0].t = true; B[1].n[0].t = true; s.measures[3].ev[sid.flute] = [{ ...N(1, 40), hpe: true }];
+  s.measures[3].ev[sid.trombone] = [N(1, 24)];
+  const src = JSON.stringify(s.measures.map((m) => m.ev[sid.flute])), clip = M.takeBars(s, sid.flute, 1, 2), mid = (k, mi) => s.measures[mi].ev[sid[k]].map((e) => M.noteMidi(e.n[0], M.staffById(s, sid[k]).clef));
+  const oct = Q.octaveInto(M.barMidis(clip), Q.staffRange('trombone', 'bass'));
+  assert.equal(oct, -2);
+  for (const [k, o] of [['trombone', oct], ['sax', -1], ['tenor', -1], ['viola', 0]]) assert.equal(M.putBars(s, clip, sid[k], 1, o).length, 7);
+  M.tidy(s);
+  const w = mid('flute', 1), sixth = (k, o) => assert.deepEqual(mid(k, 1), w.map((x) => x + o * 12), k);
+  sixth('trombone', -2); sixth('sax', -1); sixth('tenor', -1); sixth('viola', 0);
+  assert.equal(JSON.stringify(s.measures.map((m) => m.ev[sid.flute])), src, 'die Vorlage bleibt, wie sie ist');
+  const t = s.measures[1].ev[sid.trombone], u = s.measures[2].ev[sid.trombone];
+  assert.ok(t[2].sl && t[3].sle && t[2].dyn === 'p' && !t[2].ly && s.measures[1].ev[sid.tenor][2].ly[0] === 'la');
+  assert.ok(t[4].n[0].t && !u[1].n[0].t && !u[1].hp, 'Bögen über den Rand fallen weg');
+  assert.equal(s.measures[3].ev[sid.trombone][0].dyn, 'mf', 'danach gilt wieder die alte Lautstärke');
+  const ids = s.measures.flatMap((m) => Object.values(m.ev).flat().map((e) => e.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(M.putBars(s, clip, sid.drums, 1), null);
+  assert.equal(M.putBars(s, clip, sid.sax, 3), null, 'über das Ende hinaus');
+  assert.deepEqual(M.validate(JSON.parse(JSON.stringify(s))), JSON.parse(JSON.stringify(s)));
+});
 await test('Speichern und Laden ändert nichts', () => {
   const s = demoSong();
   assert.deepEqual(M.validate(JSON.parse(JSON.stringify(s))), JSON.parse(JSON.stringify(s)));

@@ -20,6 +20,7 @@ import { EXAMPLES, birdSong, choirSong, demoSong, rockSong } from './demo.js';
 import { songPdf } from './pdf.js';
 import { humDialog } from './werkstatt.js';
 import { imagesOf, photoDialog } from './foto.js';
+import { barTool } from './takte.js';
 import { arrangeDialog } from './begleiter.js';
 import { songMidi } from './midi.js';
 
@@ -32,7 +33,7 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, tr: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '8.0';
+const VERSION = '8.1';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
@@ -155,7 +156,7 @@ function marks() {
   $('.caret')?.remove();
   el.paper.querySelectorAll('.barnum.act').forEach((b) => b.classList.remove('act'));
   if (marked != null) el.paper.querySelector(`[data-bar="${marked}"]`)?.classList.add('act');
-  const w = cur && !sel && !conducting && !training() && !lyr && where(cur.mi, cur.sid);
+  const w = cur && !sel && !conducting && !training() && !lyr && tool.mode !== 'bars' && where(cur.mi, cur.sid);
   if (w && (tool.mode !== 'draw')) {
     const ev = w.S.events.filter((e) => e.mi === cur.mi && e.sid === cur.sid && !e.ghost), next = ev[cur.idx], last = ev[ev.length - 1];
     const x = next ? next.x - 0.7 : last ? Math.min(w.Ms.x + w.Ms.w - 0.4, last.x + last.w + 0.7) : w.Ms.cx + 0.6;
@@ -305,6 +306,7 @@ let drag = null, penSeen = 0;
 el.scroll.addEventListener('touchstart', (e) => {
   if (e.target.closest('button') || conducting || training() || armed || lyr) return;
   if (tool.mode === 'draw') { if (e.cancelable) e.preventDefault(); return; }
+  if (tool.mode === 'bars') { if (e.touches.length === 1 && e.cancelable && barTools.grabs()) e.preventDefault(); return; }
   if (e.touches.length === 1 && e.cancelable) { const p = locate(e.touches[0].clientX, e.touches[0].clientY); if (p && p.off < 4 && hitNote(p)) e.preventDefault(); }
 }, { passive: false });
 
@@ -313,6 +315,7 @@ el.scroll.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen') penSeen = Date.now();
   if (conducting || training() || armed || lyr) { tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
   if (tool.mode === 'draw') return inkDown(e);
+  if (tool.mode === 'bars') return barTools.down(e);
   const p = locate(e.clientX, e.clientY);
   if (!p) return;
   if (tool.mode === 'erase') { eraseAt.key = 'erase' + Date.now(); drag = { id: e.pointerId, erase: eraseAt(p) || e.pointerType !== 'touch', x: e.clientX, y: e.clientY }; return; }
@@ -323,6 +326,7 @@ el.scroll.addEventListener('pointerdown', (e) => {
 el.scroll.addEventListener('pointermove', (e) => {
   if (conducting || training() || armed || lyr || tapStart) return;
   if (tool.mode === 'draw') return inkMove(e);
+  if (tool.mode === 'bars') return barTools.move(e);
   if (!drag) return hover(e);
   if (e.pointerId !== drag.id) return;
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) drag.moved = true;
@@ -344,6 +348,7 @@ function tapped(e) {
 const drop = (e) => {
   if (tapStart) { const t = tapStart; if (t.id === e.pointerId) { tapStart = null; if (e.type === 'pointerup' && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 14) tapped(e); } return; }
   if (tool.mode === 'draw') return inkUp(e);
+  if (tool.mode === 'bars') return barTools.up(e);
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag;
   if (d.h) { if (d.moved) dragNote(e, true); else { const f = M.find(song, d.h.e.id); if (f) hear(f.e, f.sid, f.e.n[d.h.ni]); } drag = null; return; }
@@ -671,6 +676,8 @@ function setClef(song, sid, clef) {
 // ================= Karte: auswählen und korrigieren =================
 const CLS = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: 'sixteenth', 32: 'thirtysecond' }, CLSR = { 1: 'restWH', 2: 'restWH', 4: 'restQ', 8: 'rest8', 16: 'rest16', 32: 'rest32' };
 function drawCard() {
+  if (tool.mode === 'bars' && !conducting && !training() && !armed && !lyr) return barTools.draw();
+  el.paper.querySelectorAll('.tk').forEach((d) => d.remove());
   const f = sel && !conducting && !training() && !armed && !lyr && M.find(song, sel.id), c = el.card;
   if (f && sel.dyn) { // Lautstärke gewählt oder gerade gezeichnet
     el.hint.hidden = true;
@@ -722,7 +729,7 @@ el.card.addEventListener('click', (e) => {
 });
 
 // ================= Werkzeugleiste =================
-const MODES = [['select', 'hand', 'Auswählen'], ['write', 'note', 'Setzen'], ['draw', 'pen', 'Handschrift'], ['erase', 'erase', 'Radieren']];
+const MODES = [['select', 'hand', 'Auswählen'], ['write', 'note', 'Setzen'], ['draw', 'pen', 'Handschrift'], ['erase', 'erase', 'Radieren'], ['bars', 'copy', 'Kopieren']];
 const HINTS = { draw: 'Zeichne Noten mit Stift oder Finger auf die Linien. Zwei Finger verschieben das Blatt.', write: 'Tippe auf die Linien, um eine Note zu setzen. Über oder unter einer Note entsteht ein Akkord.', erase: 'Tippe auf Noten oder ziehe darüber, um sie zu löschen.' };
 // Auf schmalen Bildschirmen liegt die Instrumentenliste über dem Blatt und geht beim Schreiben zu
 const overlay = matchMedia('(max-width: 860px)');
@@ -738,6 +745,7 @@ function setMode(m) {
   strokes = [];
   const top = centerBar();
   tool.mode = m;
+  barTools.reset();
   pending = null;
   if (m === 'draw' && !hasNet()) needNet().catch(() => {});
   sel = null;
@@ -747,6 +755,7 @@ function setMode(m) {
   clearTimeout(setMode.t);
   el.hint.textContent = HINTS[m] || '';
   el.hint.hidden = !HINTS[m];
+  if (m === 'bars') return drawCard();
   setMode.t = setTimeout(() => { el.hint.hidden = true; }, 6000);
 }
 // Beim Vergrößern denselben Takt im Blick behalten
@@ -799,6 +808,8 @@ const ctx = { act: () => actPart, cur: () => cur, soundFail, playAt: (t) => play
 // ================= Zeichen: Lautstärke, Artikulation, Bögen, Wiederholung =================
 function showSigns(on) { el.signs.hidden = !on; store.pref('signs', on); if (!on) { disarm(); endLyric(); } buttons(); }
 function hint(text) { clearTimeout(setMode.t); el.hint.textContent = text; el.hint.hidden = !text; }
+// Werkzeug „Kopieren“
+const barTools = barTool({ song: () => song, view: () => ({ L, scale, sysEls }), mode: () => tool.mode, free: () => !conducting && !training() && !armed && !lyr, pref: (k, v) => store.pref('takte-' + k, v), paper: el.paper, scroll: el.scroll, card: el.card, locate, edit, fresh, toast, dialog, hint, at(mi, sid) { cur = { mi, sid, idx: 0 }; activePart(sid); if (!player.playing) { player.seek(player.C.starts[mi]); showHead(); } buttons(); } });
 function disarm() { if (!armed) return; armed = null; hint(''); marks(); buttons(); }
 const BAR_SIGNS = ['rs', 're', 'v1', 'v2'], SPANS = { '<': 'die Gabel', '>': 'die Gabel', sl: 'den Bogen' };
 function useSign(k) {
@@ -991,7 +1002,7 @@ function lyricDialog() {
 }
 el.scroll.addEventListener('scroll', placeLyric, { passive: true });
 
-const toWrite = () => { if (tool.mode === 'select' || tool.mode === 'erase') setMode('write'); };
+const toWrite = () => { if (['select', 'erase', 'bars'].includes(tool.mode)) setMode('write'); };
 function setValue(d) {
   tool.d = d;
   if (d === 32) tool.dot = 0;
@@ -1201,7 +1212,8 @@ function barMenu(mi) {
     { icon: 'cast', text: M.ensembleAt(song, mi) ? `Besetzung ändern (${M.ENSEMBLES[M.ensembleAt(song, mi).k][0]})` : 'Solo, Duett, Trio, Quartett, Tutti', run: () => ensembleDialog(mi) },
     { icon: 'plus', text: 'Takt davor einfügen', run: one((s) => { M.insertMeasures(s, mi, 1); }) },
     { icon: 'plus', text: 'Takt danach einfügen', run: one((s) => { M.insertMeasures(s, mi + 1, 1); }) },
-    { icon: 'copy', text: 'Kopieren', run: () => { clip = clone(m); toast(`Takt ${mi + 1} kopiert.`); } },
+    { icon: 'cast', text: 'Zu anderen Instrumenten kopieren', off: M.allStaves(song).length < 2, run: () => { const sid = cur.sid; setMode('bars'); barTools.open(mi, sid, true); } },
+    { icon: 'copy', text: 'Ganzen Takt kopieren (alle Stimmen)', run: () => { clip = clone(m); toast(`Takt ${mi + 1} kopiert.`); } },
     { icon: 'import', text: 'Einfügen (ersetzt den Inhalt)', off: !clip || clip.ts.join() !== m.ts.join(), run: one((s) => { const c = M.cloneMeasure(clip), ok = new Set(M.allStaves(s).map((x) => x.id)); s.measures[mi].ev = Object.fromEntries(Object.entries(c.ev).filter(([k]) => ok.has(k))); }) },
     { icon: 'section', text: m.sec ? 'Abschnitt bearbeiten' : 'Neuen Abschnitt hier beginnen', run: () => (m.sec ? sectionDialog(M.sectionAt(song, mi)) : pickName('Abschnitt beginnen', (n) => { edit((s) => { s.measures[mi].sec = { name: n }; }); })) },
     { icon: 'erase', text: 'Takt leeren', run: one((s) => { s.measures[mi].ev = {}; }) },
@@ -1720,6 +1732,7 @@ function moreMenu() {
 }
 function help() {
   dialog('So geht’s', `<h3>Mit der Hand schreiben</h3><p>Tippe auf „Handschrift“ und zeichne auf die Linien. Kurz nach dem letzten Strich wird daraus eine echte Note. Die Höhe des Notenkopfs bestimmt den Ton.</p><ul><li>Kopf ausgemalt und Hals: Viertelnote. Kopf offen und Hals: halbe Note. Nur offener Kopf: ganze Note.</li><li>Ein Fähnchen: Achtel, zwei Fähnchen: Sechzehntel. Auch Noten mit Balken gehen.</li><li>Punkt rechts neben die Note: punktiert. Kreuz, B und Auflösungszeichen links davor.</li><li>Kopf über oder unter eine Note: Akkord.</li><li>Ganze Pause unter die zweite Linie von oben, halbe Pause auf die mittlere Linie.</li><li>Senkrechter Strich durch alle fünf Linien: neuer Takt.</li><li>Kräftig durchstreichen: löschen.</li><li>Unter die Noten: p, mp, mf, f, pp, ff und Gabeln für lauter und leiser.</li><li>Punkt über oder unter dem Kopf: Staccato. Kleiner Keil: Akzent. Bogen mit Punkt darüber: Fermate.</li><li>Bogen von Note zu Note: Haltebogen bei gleichen Tönen, sonst Bindebogen.</li><li>Senkrechter Strich mit zwei Punkten: Wiederholung.</li></ul><p>Falsch erkannt? Tippe unten in der Karte auf das richtige Zeichen. Die App lernt dabei deine Schrift.</p>
+  <h3>Takte zu anderen Instrumenten kopieren</h3><p>Tippe oben auf „Kopieren“ und dann auf einen Takt. Er bekommt einen gelben Rahmen. Zieh ihn nach unten oder oben: Jedes Instrument, über das du ziehst, bekommt dieselben Noten. Mehrere Takte wählst du, indem du auf den ersten und dann auf den letzten tippst. Soll nicht jedes Instrument dazwischen mitspielen, tippe auf „Instrumente wählen“. An eine andere Stelle kommt der Takt mit „Kopieren“, dort antippen und „Einfügen“. „Oktave anpassen“ rückt die Noten höher oder tiefer, wenn das Instrument sie sonst nicht spielen kann. Was vorher dort stand, wird ersetzt. Der Pfeil oben macht es rückgängig.</p>
   <h3>Noten fotografieren</h3><p>Tippe unten auf die Kamera. Dann fotografierst du ein Notenblatt, suchst ein Bild aus oder fügst ein kopiertes Bild ein, am Computer auch mit Strg+V. Die App liest Schlüssel, Tonart, Taktart, Töne, Pausen und Vorzeichen. Rote Takte solltest du mit dem Foto vergleichen: Tippe darauf, dann siehst du oben die Stelle. Danach kommen die Noten in ein neues Lied oder ans Ende von deinem. Am besten klappt es mit gedruckten Noten, flach hingelegt, bei gutem Licht und mit einer Seite pro Foto. Handgeschriebene Noten, Liedtext und Lautstärken liest die App nicht. Das Foto bleibt auf deinem Gerät.</p>
   <h3>Summen</h3><p>Tippe unten auf „Summen“ und dann auf „Aufnehmen“. Summ, sing mit Text oder „da da da“, oder pfeif, und die App schreibt die Noten. Schiefe Töne rückt sie gerade, Tempo, Taktart und Tonart findet sie selbst. Die Tonart steht unter den Noten, dort kannst du sie auch ändern. Singst du tief, schreibt sie im Bassschlüssel. Danach suchst du aus, welches Instrument deine Melodie spielt. Stimmt ein Ton nicht, tippe ihn an und schieb ihn höher oder tiefer. Sind es zu viele oder zu wenige Noten, tippe darunter auf „Weniger“ oder „Mehr“. Ganz sicher geht es mit Mittippen: Tippe beim Singen bei jedem neuen Ton auf das große Feld, dann schreibt die App genau so viele Noten. Stimmt der Rhythmus nicht, hilft „Rhythmus und Tonhöhe anpassen“. Mit „Schlagzeug mit dem Mund“ wird aus „bum ts ka ts“ ein Trommelrhythmus. „Mit Takt“ zählt vor, und du kannst zu deinem Lied eine zweite Stimme summen. Setz dabei Kopfhörer auf. Deine Stimme bleibt auf dem Gerät und wird nicht gespeichert.</p><h3>Begleitung und Stimmsatz</h3><p>Beides findest du in der Instrumentenliste. „Begleitung“ schreibt zu deiner Melodie zum Beispiel Klavier, eine Rockband oder ein großes Orchester. „Stimmsatz“ macht aus einer Melodie vier Stimmen für Chor, Streicher, Blech oder Holzbläser. Hör dir die Vorschläge an, tausche einzelne Akkorde oder lass dir andere geben. Es sind normale Noten, du kannst danach alles ändern.</p><h3>Noten bearbeiten</h3><p>Note antippen und nach oben, unten oder zur Seite ziehen. Die Karte unten ändert Wert, Vorzeichen und Tonhöhe. Eine gelöschte Note wird zur Pause; löschst du auch die Pause, rücken die Noten nach.</p><h3>Takte und Abschnitte</h3><p>Die Zahl über jedem Takt öffnet das Taktmenü. Mit den Plus-Schaltflächen kommen Takte, Notenzeilen und Abschnitte dazu. „Abschnitt kopieren“ über den Noten macht aus dem ersten Refrain den zweiten: Du wählst, wo er stehen soll, und ob der Liedtext mitkommt.</p>
   <h3>Lautstärke, Bögen und andere Zeichen</h3><p>Tippe auf eine Note und dann in der Leiste „Zeichen“ auf das passende Symbol. Bei Gabeln und Bögen tippst du danach auf die letzte Note. Noch einmal antippen entfernt ein Zeichen.</p><ul><li>Lautstärken gelten für die ganze Stimme, bis eine neue kommt. Ohne Angabe klingt alles mezzoforte.</li><li>„Solo bis Tutti“ bestimmt, wer in welchen Takten spielt. Von Solo bis Quartett singt im Chor je Stimme nur eine Person.</li><li>„Tempo“ ändert die Geschwindigkeit ab einem Takt oder wird nach und nach langsamer und schneller. „Spieltechnik“ schaltet auf Pizzicato, Tremolo oder Dämpfer um.</li><li>„Liedtext“ schreibt unter die Noten: Leertaste springt zur nächsten Note, ein Strich trennt Silben.</li></ul>
@@ -1730,7 +1743,7 @@ function help() {
 }
 
 function news() {
-  dialog('Neu in Version 8', '<p>Deine Lieder sind alle noch da, und alles von vorher geht noch.</p><ul><li>Noten fotografieren: Tippe unten auf die Kamera und fotografiere ein gedrucktes Notenblatt. Die App liest Töne, Pausen, Vorzeichen und Taktart und schreibt sie als echte Noten auf</li><li>Bild einfügen: Du kannst auch ein Bild oder einen Screenshot mit Noten kopieren und einfügen, am Computer mit Strg+V</li><li>Vergleichen: Die App zeigt dir zu jedem Takt das Stück Foto dazu und sagt, wo sie unsicher ist</li></ul><h3>Aus Version 7</h3><ul><li>Summen: Du summst, singst oder pfeifst eine Melodie, und die App schreibt die Noten. Danach spielt sie jedes Instrument, das du willst</li><li>Schlagzeug mit dem Mund: Aus „bum ts ka ts“ wird ein Trommelrhythmus</li><li>Begleitung: Die App schreibt zu deiner Melodie Klavier, eine Band oder ein ganzes Orchester. Akkorde kannst du tauschen</li><li>Stimmsatz: Aus einer Melodie werden vier Stimmen für Chor, Streicher, Blech oder Holzbläser</li><li>Triolen: drei Noten auf einen Schlag, neben dem Punkt in der Werkzeugleiste</li><li>Neu in 7.3: Zwischentöne beim Rutschen von Ton zu Ton werden strenger weggelassen. Und du kannst beim Summen mittippen: ein Tipp, eine Note</li><li>Neu in 7.2: Das Summen liest deine ganze Melodie auf einmal. Gehst du hoch, gehen auch die Noten hoch, und schiefe Töne landen öfter richtig. Du kannst auch mit Text singen, siehst gleich deine Tonart, und tiefe Stimmen stehen im Bassschlüssel</li><li>Neu in 7.1: Das Summen schreibt nur noch, was du wirklich summst. Hineinrutschen, Wackeln und das Metronom aus dem Lautsprecher werden keine Noten mehr. Passt es noch nicht, tippe unter den Noten auf „Weniger“ oder „Mehr“</li></ul><h3>Aus Version 6</h3><ul><li>Neues Beispiellied „Der Ausstieg“: Karl hat es selbst komponiert. Du findest es unter „Meine Lieder“</li><li>Laute Stellen: Der Ton bricht nicht mehr ab, wenn viele Instrumente laut und schnell spielen, und übersteuert nicht mehr</li><li>Übemodus: „Üben“ (die Zielscheibe unten) macht deine Stimme lauter und blau, spielt langsamer, wiederholt schwere Stellen, gibt den Anfangston und zählt vor</li><li>Höher oder tiefer: „Tonhöhe“ in der Instrumentenliste schiebt das ganze Lied und zeigt, ob es für den Chor noch gut zu singen ist</li><li>Bühne: Instrumente verdecken sich nicht mehr</li></ul><h3>Aus Version 5</h3><ul><li>„Klare Stimmen“. Sopran, Alt, Tenor und Bass singen deinen Text nah, fast ohne Hall und viel verständlicher. Einen großen Chor wählst du weiter unter „Chor“</li><li>„Abschnitt kopieren“ macht aus Refrain 1 mit einem Tipp Refrain 2, samt Liedtext und Zeichen</li><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
+  dialog('Neu in Version 8', '<p>Deine Lieder sind alle noch da, und alles von vorher geht noch.</p><ul><li>Neu in 8.1, Takte kopieren: Tippe oben auf „Kopieren“, dann auf einen Takt, und zieh ihn auf andere Instrumente. Alle bekommen dieselben Noten</li><li>Noten fotografieren: Tippe unten auf die Kamera und fotografiere ein gedrucktes Notenblatt. Die App liest Töne, Pausen, Vorzeichen und Taktart und schreibt sie als echte Noten auf</li><li>Bild einfügen: Du kannst auch ein Bild oder einen Screenshot mit Noten kopieren und einfügen, am Computer mit Strg+V</li><li>Vergleichen: Die App zeigt dir zu jedem Takt das Stück Foto dazu und sagt, wo sie unsicher ist</li></ul><h3>Aus Version 7</h3><ul><li>Summen: Du summst, singst oder pfeifst eine Melodie, und die App schreibt die Noten. Danach spielt sie jedes Instrument, das du willst</li><li>Schlagzeug mit dem Mund: Aus „bum ts ka ts“ wird ein Trommelrhythmus</li><li>Begleitung: Die App schreibt zu deiner Melodie Klavier, eine Band oder ein ganzes Orchester. Akkorde kannst du tauschen</li><li>Stimmsatz: Aus einer Melodie werden vier Stimmen für Chor, Streicher, Blech oder Holzbläser</li><li>Triolen: drei Noten auf einen Schlag, neben dem Punkt in der Werkzeugleiste</li><li>Neu in 7.3: Zwischentöne beim Rutschen von Ton zu Ton werden strenger weggelassen. Und du kannst beim Summen mittippen: ein Tipp, eine Note</li><li>Neu in 7.2: Das Summen liest deine ganze Melodie auf einmal. Gehst du hoch, gehen auch die Noten hoch, und schiefe Töne landen öfter richtig. Du kannst auch mit Text singen, siehst gleich deine Tonart, und tiefe Stimmen stehen im Bassschlüssel</li><li>Neu in 7.1: Das Summen schreibt nur noch, was du wirklich summst. Hineinrutschen, Wackeln und das Metronom aus dem Lautsprecher werden keine Noten mehr. Passt es noch nicht, tippe unter den Noten auf „Weniger“ oder „Mehr“</li></ul><h3>Aus Version 6</h3><ul><li>Neues Beispiellied „Der Ausstieg“: Karl hat es selbst komponiert. Du findest es unter „Meine Lieder“</li><li>Laute Stellen: Der Ton bricht nicht mehr ab, wenn viele Instrumente laut und schnell spielen, und übersteuert nicht mehr</li><li>Übemodus: „Üben“ (die Zielscheibe unten) macht deine Stimme lauter und blau, spielt langsamer, wiederholt schwere Stellen, gibt den Anfangston und zählt vor</li><li>Höher oder tiefer: „Tonhöhe“ in der Instrumentenliste schiebt das ganze Lied und zeigt, ob es für den Chor noch gut zu singen ist</li><li>Bühne: Instrumente verdecken sich nicht mehr</li></ul><h3>Aus Version 5</h3><ul><li>„Klare Stimmen“. Sopran, Alt, Tenor und Bass singen deinen Text nah, fast ohne Hall und viel verständlicher. Einen großen Chor wählst du weiter unter „Chor“</li><li>„Abschnitt kopieren“ macht aus Refrain 1 mit einem Tipp Refrain 2, samt Liedtext und Zeichen</li><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
 }
 
 // ================= Tastatur =================
@@ -1738,6 +1751,7 @@ addEventListener('keydown', (e) => {
   if (e.target.closest('input:not([type=range]), select, textarea') || document.querySelector('dialog[open]')) return;
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
   const go = (f) => { e.preventDefault(); f(); };
+  if (tool.mode === 'bars' && !conducting && !training() && barTools.key(e, ctrl ? k.toLowerCase() : k, ctrl)) return;
   if (ctrl && training()) return;
   if (ctrl) { if (k === 'z' && !e.shiftKey) go(() => step(undo, redo)); else if (k === 'y' || (k.toLowerCase() === 'z' && e.shiftKey)) go(() => step(redo, undo)); else if (k === 's') go(() => { flush(); toast('Lieder werden automatisch gespeichert.'); }); return; }
   if (k === ' ') return go(() => $('#b-play').click());
