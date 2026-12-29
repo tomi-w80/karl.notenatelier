@@ -115,7 +115,8 @@ let counter = 0;
 export const uid = () => Date.now().toString(36) + (counter++).toString(36) + Math.random().toString(36).slice(2, 6);
 const mod7 = (n) => ((n % 7) + 7) % 7;
 
-export const evTicks = (e) => DUR[e.d] * (e.dot ? 1.5 : 1);
+// tr: Teil einer Triole, drei Noten in der Zeit von zweien. Eine Triole ist immer vollständig (notfalls mit Pausen, die auch tr tragen).
+export const evTicks = (e) => (DUR[e.d] * (e.dot ? 1.5 : 1) * (e.tr ? 2 : 3)) / 3;
 export const capacity = (m) => (1920 * m.ts[0]) / m.ts[1];
 export const used = (list) => list.reduce((s, e) => s + evTicks(e), 0);
 export const isRest = (e) => !e.n.length;
@@ -157,7 +158,7 @@ export function noteName(note, clef) {
 export function evName(e, clef) {
   const what = isRest(e) ? { 1: 'Ganze Pause', 2: 'Halbe Pause', 4: 'Viertelpause', 8: 'Achtelpause', 16: 'Sechzehntelpause', 32: 'Zweiunddreißigstelpause' }[e.d]
     : { 1: 'Ganze Note', 2: 'Halbe Note', 4: 'Viertelnote', 8: 'Achtelnote', 16: 'Sechzehntelnote', 32: 'Zweiunddreißigstelnote' }[e.d];
-  const t = (e.dot ? 'Punktierte ' + what.replace(/^(Ganze|Halbe) /, (x) => x.toLowerCase()) : what);
+  const t = (e.dot ? 'Punktierte ' + what.replace(/^(Ganze|Halbe) /, (x) => x.toLowerCase()) : what) + (e.tr ? ' (Triole)' : '');
   return isRest(e) ? t : `${t} ${e.n.map((n) => noteName(n, clef)).join(' + ')}`;
 }
 
@@ -182,7 +183,7 @@ export const newEvent = (d, dot, notes = []) => ({ id: uid(), d, dot: dot ? 1 : 
 export function newSong(title = 'Neues Lied', { insts = ['piano'], bars = 8, ts = [4, 4], ks = 0, tempo = 100 } = {}) {
   const now = Date.now();
   const s = {
-    app: 'karls-notenatelier', v: 6, id: uid(), title, composer: '', tempo, created: now, modified: now,
+    app: 'karls-notenatelier', v: 7, id: uid(), title, composer: '', tempo, created: now, modified: now,
     parts: numberNames(insts.map((i) => newPart(i))),
     measures: Array.from({ length: bars }, () => newMeasure(ts, ks)),
   };
@@ -266,10 +267,13 @@ export function place(m, sid, idx, ev, replaceRest = false) {
     l.push(...r);
     return r[0];
   }
+  const g = inTrio(l, idx);
+  if (g && (g.a < idx || (replaceRest && isRest(l[idx])))) return placeInTrio(l, g, idx, ev, replaceRest);
+  if (ev.tr) return placeTrio(m, sid, idx, ev, replaceRest);
   const start = used(l.slice(0, idx));
   if (replaceRest && l[idx] && isRest(l[idx])) {
     let have = 0, k = idx;
-    while (k < l.length && isRest(l[k]) && have < need) have += evTicks(l[k++]);
+    while (k < l.length && isRest(l[k]) && !l[k].tr && have < need) have += evTicks(l[k++]);
     const free = cap - used(l);
     if (have >= need) {
       const rest = have - need;
@@ -283,7 +287,7 @@ export function place(m, sid, idx, ev, replaceRest = false) {
   let free = cap - used(l);
   if (free < need) { // Pausen dahinter aufbrauchen
     let k = idx, have = free;
-    while (k < l.length && isRest(l[k]) && have < need) have += evTicks(l[k++]);
+    while (k < l.length && isRest(l[k]) && !l[k].tr && have < need) have += evTicks(l[k++]);
     if (have < need) throw new TaktVoll(have);
     const rest = have - need;
     inherit(ev, l.slice(idx, k));
@@ -305,11 +309,14 @@ export function find(song, evId) {
 export function removeEvent(m, sid, ei) {
   const l = voice(m, sid), e = l[ei];
   if (!e) return;
+  if (e.tr) { // Die Triole bleibt vollständig. Sind nur noch Pausen übrig, löst tidy sie auf
+    e.n = []; delete e.art; delete e.ly; return;
+  }
   if (!isRest(e) && l.slice(ei + 1).some((x) => !isRest(x))) { e.n = []; delete e.art; delete e.ly; return; }
   const to = l[ei + 1] || l[ei - 1]; // Lautstärke und Bögen bleiben beim Nachbarn
   if (to) { const { ly, ...rest } = e; inherit(to, [rest]); }
   l.splice(ei, 1);
-  while (l.length && !isRest(e) && isRest(l[l.length - 1])) l.pop();
+  while (l.length && !isRest(e) && isRest(l[l.length - 1]) && !l[l.length - 1].tr) l.pop();
 }
 export function removeNote(m, sid, ei, ni) {
   const e = voice(m, sid)[ei];
@@ -319,17 +326,111 @@ export function removeNote(m, sid, ei, ni) {
 
 export function setDuration(m, sid, ei, d, dot) {
   if (d === 32) dot = 0;
-  const l = voice(m, sid), e = l[ei], old = evTicks(e), need = DUR[d] * (dot ? 1.5 : 1);
+  const l = voice(m, sid), e = l[ei];
+  if (e.tr) return setInTrio(l, ei, d, dot);
+  const old = evTicks(e), need = DUR[d] * (dot ? 1.5 : 1);
   let miss = need - old - (capacity(m) - used(l));
   if (miss > 0) {
     let k = ei + 1, have = 0;
-    while (k < l.length && isRest(l[k]) && have < miss) have += evTicks(l[k++]);
+    while (k < l.length && isRest(l[k]) && !l[k].tr && have < miss) have += evTicks(l[k++]);
     if (have < miss) throw new TaktVoll(capacity(m) - used(l) + old + have);
     const start = used(l.slice(0, ei)) + need;
     l.splice(ei + 1, k - ei - 1, ...(have > miss ? restsFor(have - miss, start) : []));
   }
   e.d = d;
   e.dot = dot ? 1 : 0;
+}
+
+// ---------- Triolen ----------
+export class TrioFehler extends Error { constructor(t) { super(t || 'Mitten in einer Triole passt keine weitere Note. Ändere die Noten der Triole oder löse sie auf.'); this.full = true; } }
+const TRIO_ENDS = new Set([120, 240, 480, 960, 1920]);
+const TRIO_VALUES = [[640, 2], [320, 4], [160, 8], [80, 16], [40, 32]];
+const trioFill = (t) => { const out = []; for (const [n, d] of TRIO_VALUES) while (t >= n) { out.push(d); t -= n; } return out; };
+export const trioRests = (t) => trioFill(t).reverse().map((d) => ({ ...newEvent(d, 0), tr: 1 }));
+// Alle Triolen einer Stimme: [{ a, b, ticks, whole }], b liegt hinter der letzten Note
+export function trios(l) {
+  const out = [];
+  for (let i = 0; i < l.length;) {
+    if (!l[i].tr) { i++; continue; }
+    let t = 0, k = i;
+    while (k < l.length && l[k].tr) { t += evTicks(l[k++]); if (TRIO_ENDS.has(t)) break; }
+    out.push({ a: i, b: k, ticks: t, whole: TRIO_ENDS.has(t) });
+    i = k;
+  }
+  return out;
+}
+export const inTrio = (l, i) => (l[i]?.tr || l[i - 1]?.tr ? trios(l).find((g) => i >= g.a && i < g.b) : undefined);
+// Note auf eine Pause in einer Triole setzen: Sie wird so lang wie gewünscht, höchstens bis zur nächsten Note
+function placeInTrio(l, g, idx, ev, replaceRest) {
+  if (!replaceRest || !isRest(l[idx])) throw new TrioFehler();
+  let have = 0, k = idx;
+  while (k < g.b && isRest(l[k])) have += evTicks(l[k++]);
+  const fit = TRIO_VALUES.find(([t, d]) => t <= have && d >= ev.d) || TRIO_VALUES.find(([t]) => t <= have);
+  inherit(ev, l.slice(idx, k));
+  ev.d = fit[1]; ev.dot = 0; ev.tr = 1;
+  l.splice(idx, k - idx, ev, ...trioRests(have - fit[0]));
+  return ev;
+}
+// Neue Triole anlegen: erste Note und zwei Pausen, zusammen so lang wie zwei normale Noten
+function placeTrio(m, sid, idx, ev, replaceRest) {
+  if (!TRIO_OK(ev)) throw new TrioFehler('Eine Triole geht mit Halben, Vierteln, Achteln und Sechzehnteln ohne Punkt.');
+  const box = place(m, sid, idx, newEvent(ev.d / 2, 0, [{ s: 28, a: 0 }]), replaceRest), l = voice(m, sid), at = l.indexOf(box);
+  for (const k of [...START_MARKS, ...END_MARKS]) if (box[k] !== undefined && ev[k] === undefined) ev[k] = box[k];
+  l.splice(at, 1, ev, { ...newEvent(ev.d, 0), tr: 1 }, { ...newEvent(ev.d, 0), tr: 1 });
+  return ev;
+}
+const TRIO_OK = (e) => [2, 4, 8, 16].includes(e.d) && !e.dot;
+function setInTrio(l, ei, d, dot) {
+  const e = l[ei], g = inTrio(l, ei);
+  if (dot) throw new TrioFehler('In einer Triole gibt es hier keine punktierten Noten.');
+  let have = evTicks(e), k = ei + 1;
+  while (k < g.b && isRest(l[k])) have += evTicks(l[k++]);
+  const need = (DUR[d] * 2) / 3;
+  if (need > have || d === 1) throw new TrioFehler('So lang passt die Note nicht in die Triole.');
+  e.d = d;
+  l.splice(ei + 1, k - ei - 1, ...trioRests(have - need));
+}
+// Drei gleiche Noten ab hier zur Triole machen oder die Triole wieder auflösen
+export function toggleTrio(m, sid, ei) {
+  const l = voice(m, sid), e = l[ei], g = inTrio(l, ei);
+  if (g) {
+    let evs = l.slice(g.a, g.b), room = capacity(m) - used(l), k = g.b;
+    const grow = () => evs.reduce((s, x) => s + DUR[x.d], 0) - g.ticks;
+    while (grow() > room && evs.length > 1 && isRest(evs[evs.length - 1])) evs = evs.slice(0, -1);
+    while (grow() > room && k < l.length && isRest(l[k]) && !l[k].tr) room += evTicks(l[k++]);
+    if (grow() > room) throw new TrioFehler('Als normale Noten passen die drei nicht mehr in den Takt. Lösche erst eine Note.');
+    for (const x of evs) delete x.tr;
+    const start = used(l.slice(0, g.a)), more = grow(), gone = l.slice(g.b, k).reduce((s, x) => s + evTicks(x), 0), rest = gone - more > 0 ? gone - more : k === g.b && more < 0 && k < l.length ? -more : 0;
+    l.splice(g.a, k - g.a, ...evs, ...(rest > 0 ? restsFor(rest, start + g.ticks + more) : []));
+    return;
+  }
+  if (!TRIO_OK(e)) throw new TrioFehler('Eine Triole geht mit Halben, Vierteln, Achteln und Sechzehnteln ohne Punkt.');
+  let n = 1;
+  while (n < 3 && l[ei + n]?.d === e.d && !l[ei + n].dot && !l[ei + n].tr) n++;
+  if (n === 1) setDuration(m, sid, ei, e.d / 2, 0);
+  const d = n === 1 ? e.d * 2 : e.d, start = used(l.slice(0, ei));
+  e.d = d;
+  for (let i = 0; i < n; i++) l[ei + i].tr = 1;
+  l.splice(ei + n, 0, ...Array.from({ length: 3 - n }, () => ({ ...newEvent(d, 0), tr: 1 })), ...(n === 3 && ei + 3 < l.length ? restsFor(DUR[d], start + 2 * DUR[d]) : []));
+}
+// Nach jeder Änderung: Triolen nur aus Pausen werden normale Pausen, unvollständige werden aufgefüllt
+function mendTrios(m) {
+  for (const l of Object.values(m.ev)) {
+    if (!l.some((e) => e.tr)) continue;
+    for (const g of trios(l).reverse()) {
+      const part = l.slice(g.a, g.b);
+      if (g.whole && part.every(isRest) && !part.some((e) => [...START_MARKS, ...END_MARKS, 'art'].some((k) => e[k] !== undefined))) l.splice(g.a, g.b - g.a, ...restsFor(g.ticks, used(l.slice(0, g.a))));
+      else if (!g.whole) {
+        const full = [...TRIO_ENDS].find((t) => t > g.ticks);
+        if (full && full - g.ticks <= capacity(m) - used(l)) { if (part.every(isRest)) l.splice(g.a, g.b - g.a, ...restsFor(full, used(l.slice(0, g.a)))); else l.splice(g.b, 0, ...trioRests(full - g.ticks)); }
+        else { // passt nicht mehr: als kurze normale Notenwerte weiterschreiben
+          let t = used(l.slice(0, g.a));
+          part.forEach((e) => { const s = Math.round(t / 60) * 60; t += evTicks(e); const [d] = decompose(Math.max(60, Math.round(t / 60) * 60 - s), s, false)[0]; delete e.tr; e.d = d; });
+        }
+      }
+    }
+    while (used(l) > capacity(m)) l.pop();
+  }
 }
 
 export function addToChord(e, note) {
@@ -523,10 +624,10 @@ function rebar(song, ms, ts) {
       let left = evTicks(e), first = true;
       while (left > 0) {
         const mi = Math.floor(t / cap), pos = t % cap, now = Math.min(left, cap - pos), whole = now === evTicks(e);
-        const parts = whole ? [[e.d, e.dot]] : decompose(now, pos);
+        const parts = whole ? [[e.d, e.dot]] : e.tr ? trioFill(now).map((d) => [d, 0]) : decompose(now, pos);
         parts.forEach(([d, dot], k) => {
           const last = left - now <= 0 && k === parts.length - 1;
-          const x = { id: first ? e.id : uid(), d, dot, n: e.n.map((n) => ({ ...n, t: last ? n.t : true })) };
+          const x = { id: first ? e.id : uid(), d, dot, n: e.n.map((n) => ({ ...n, t: last ? n.t : true })), ...(e.tr ? { tr: 1 } : {}) };
           if (first) for (const q of START_MARKS) if (e[q] !== undefined) x[q] = e[q];
           if (last) for (const q of END_MARKS) if (e[q]) x[q] = e[q];
           const art = (e.art || []).filter((q) => (q === 'fe' ? last : first));
@@ -544,7 +645,22 @@ function rebar(song, ms, ts) {
 
 // ---------- Eingabe Ton für Ton (Klaviatur) ----------
 // cur = { mi, sid, idx }. Läuft von selbst in den nächsten Takt und bindet über den Taktstrich.
-export function stepEnter(song, cur, d, dot, notes) {
+// tr: als Triole. Steht die Marke schon in einer Triole, füllt sie deren Pausen.
+export function stepEnter(song, cur, d, dot, notes, tr = 0) {
+  const here = song.measures[cur.mi]?.ev[cur.sid] || [], g = inTrio(here, cur.idx);
+  if (g && isRest(here[cur.idx]) && notes.length) {
+    const e = place(song.measures[cur.mi], cur.sid, cur.idx, newEvent(d, 0, notes.map((n) => ({ ...n }))), true);
+    return { ids: [e.id], cur: { ...cur, idx: cur.idx + 1 } };
+  }
+  if (g) return { ids: [], cur: { ...cur, idx: cur.idx + 1 } }; // Pause in der Triole überspringen
+  if (tr && notes.length) {
+    let { mi, idx } = cur;
+    const free = () => { const m = song.measures[mi], l = voice(m, cur.sid); idx = Math.min(idx, l.length); let r = capacity(m) - used(l); for (let k = idx; k < l.length && isRest(l[k]) && !l[k].tr; k++) r += evTicks(l[k]); return r; };
+    if (mi >= song.measures.length) insertMeasures(song, mi, 1);
+    if (free() <= 0) { mi++; idx = 0; if (mi >= song.measures.length) insertMeasures(song, mi, 1); }
+    const e = place(song.measures[mi], cur.sid, idx, { ...newEvent(d, dot, notes.map((n) => ({ ...n }))), tr: 1 }, true);
+    return { ids: [e.id], cur: { mi, sid: cur.sid, idx: idx + 1 } };
+  }
   let left = DUR[d] * (dot ? 1.5 : 1);
   const ids = [];
   let { mi, idx } = cur;
@@ -555,7 +671,7 @@ export function stepEnter(song, cur, d, dot, notes) {
     const m = song.measures[mi], l = voice(m, sid);
     idx = Math.min(idx, l.length);
     let room = capacity(m) - used(l);
-    for (let k = idx; k < l.length && isRest(l[k]); k++) room += evTicks(l[k]);
+    for (let k = idx; k < l.length && isRest(l[k]) && !l[k].tr; k++) room += evTicks(l[k]);
     if (room <= 0) { mi++; idx = 0; continue; }
     const now = Math.min(left, room);
     if (now < left || prev) parts = decompose(now, used(l.slice(0, idx)));
@@ -600,7 +716,7 @@ export function validate(o) {
       if (!sids.has(sid) || !Array.isArray(l)) continue;
       let t = 0;
       out.ev[sid] = l.filter((e) => e && DUR[e.d]).map((e) => ({
-        id: id(e.id), d: e.d, dot: e.dot && e.d !== 32 ? 1 : 0,
+        id: id(e.id), d: e.d, dot: e.dot && e.d !== 32 && !(e.tr && e.d > 1) ? 1 : 0, ...(e.tr && e.d > 1 ? { tr: 1 } : {}),
         n: (Array.isArray(e.n) ? e.n : []).map((n) => {
           const r = { s: Math.round(num(n.s, 0, 69, 28)), a: Math.round(num(n.a, -2, 2, 0)) };
           if (n.t) r.t = true;
@@ -610,6 +726,7 @@ export function validate(o) {
         ...marks(e),
       })).filter((e) => (t += evTicks(e)) <= capacity(out));
     }
+    mendTrios(out);
     return out;
   });
   function marks(e) {
@@ -635,7 +752,7 @@ export function validate(o) {
   const c = extra.choir;
   if (o.title === 'Lauter als der Regen' && !c?.own && c?.k === 'jugend' && c.n === 40 && c.vow === 'a' && c.br === 0.5 && c.vi === 0.5) c.k = 'klar';
   return {
-    app: 'karls-notenatelier', v: 6, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
+    app: 'karls-notenatelier', v: 7, id: id(o.id), title: str(o.title, 'Ohne Titel'), composer: str(o.composer, ''),
     tempo: num(o.tempo, 20, 300, 100), created: num(o.created, 0, 1e14, Date.now()), modified: num(o.modified, 0, 1e14, Date.now()), ...extra, parts, measures,
   };
 }
@@ -692,6 +809,7 @@ export function clearSpan(song, id, kind) {
 }
 // Nach jeder Bearbeitung: übrig gebliebene halbe Bögen und Gabeln entfernen
 export function tidy(song) {
+  song.measures.forEach(mendTrios);
   for (const st of allStaves(song)) {
     const l = song.measures.flatMap((m) => m.ev[st.id] || []);
     if (!l.some((e) => e.hp || e.hpe || e.sl || e.sle)) continue;

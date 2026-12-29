@@ -27,6 +27,7 @@ const probe = (() => {
 const { birdSong, choirSong, demoSong, rockSong } = await load('demo.js');
 const { layout } = await load('layout.js');
 const { songMidi } = await load('midi.js');
+const { songXml } = await load('musicxml.js');
 const { songPdf } = await load('pdf.js');
 const { loadNet, loadSigns } = await load('ink.js');
 const { recognize } = await load('recognize.js');
@@ -61,6 +62,43 @@ await test('Noten eingeben, Taktgrenze, Ton und Dauer', () => {
   assert.deepEqual(C.notes.map((x) => x.midi), [60, 62, 64, 65, 67]);
   assert.deepEqual(C.notes.map((x) => x.t), [0, 480, 960, 1440, 1920]);
   assert.equal(C.toSec(1920), 2);
+});
+await test("Triolen: eingeben, umwandeln, auflösen, klingen", async () => {
+  const s = M.newSong('t', { insts: ['violin'], bars: 2 }), sid = s.parts[0].staves[0].id, m = s.measures[0], C5 = [{ s: 35, a: 0 }];
+  let cur = { mi: 0, sid, idx: 0 };
+  for (let i = 0; i < 4; i++) { cur = M.stepEnter(s, cur, 8, 0, C5, 1).cur; M.tidy(s); }
+  assert.deepEqual(m.ev[sid].map((e) => [e.d, e.tr, e.n.length]), [[8, 1, 1], [8, 1, 1], [8, 1, 1], [8, 1, 1], [8, 1, 0], [8, 1, 0]]);
+  assert.equal(M.used(m.ev[sid]), 960);
+  assert.deepEqual(M.compile(s).notes.map((n) => [n.t, n.dur]), [[0, 160], [160, 160], [320, 160], [480, 160]]);
+  M.setDuration(m, sid, 3, 4, 0); // Viertel und Achtel als Triole
+  assert.deepEqual(m.ev[sid].map((e) => e.d), [8, 8, 8, 4, 8]);
+  M.removeEvent(m, sid, 3); M.tidy(s);
+  assert.deepEqual(m.ev[sid].map((e) => [e.d, !!e.tr]), [[8, true], [8, true], [8, true], [4, false]]);
+  M.toggleTrio(m, sid, 0);
+  assert.deepEqual(m.ev[sid].map((e) => [e.d, !!e.tr, e.n.length]), [[8, false, 1], [8, false, 1], [8, false, 1], [4, false, 0]]);
+  M.toggleTrio(m, sid, 0);
+  assert.equal(M.trios(m.ev[sid]).length, 1);
+  assert.deepEqual(M.validate(JSON.parse(JSON.stringify(s))), JSON.parse(JSON.stringify(s)));
+  const xml = songXml(s);
+  assert.ok(layout(s, { width: 80 }).systems[0].groups.some((g) => g.c[0][1] === '3'));
+  assert.equal(xml.type, "application/vnd.recordare.musicxml+xml");
+  const X = await xml.text(); assert.ok(X.includes("<divisions>24</divisions>") && X.includes("<duration>8</duration>") && X.match(/<tuplet type="start"/g).length === 1 && X.match(/<tuplet type="stop"/g).length === 1);
+});
+await test('Triolen: beliebige Bearbeitungen lassen nie einen kaputten Takt zurück', () => {
+  let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let run = 0; run < 60; run++) {
+    let s = M.newSong('t', { insts: ['violin'], bars: 3, ts: [[4, 4], [3, 4], [6, 8], [2, 4]][rnd(4)] }); const sid = s.parts[0].staves[0].id;
+    for (let k = 0; k < 50; k++) {
+      const was = JSON.stringify(s), m = s.measures[rnd(s.measures.length)], l = M.voice(m, sid), i = rnd(l.length + 1), d = [2, 4, 8, 16, 1][rnd(5)], n = [{ s: 30 + rnd(8), a: 0 }];
+      try {
+        [() => M.place(m, sid, i, { ...M.newEvent(d, 0, n), ...(rnd(2) ? { tr: 1 } : {}) }, !!rnd(2)), () => M.removeEvent(m, sid, i), () => l[i] && M.setDuration(m, sid, i, d, rnd(2)), () => l[i] && M.toggleTrio(m, sid, i),
+          () => M.stepEnter(s, { mi: s.measures.indexOf(m), sid, idx: i }, d, 0, n, rnd(2)), () => rnd(6) || M.setTime(s, [[4, 4], [3, 4], [6, 8], [5, 4], [7, 8]][rnd(5)])][rnd(6)]();
+        M.tidy(s);
+      } catch (e) { if (!e.full) throw e; s = JSON.parse(was); continue; }
+      for (const q of s.measures) { const v = q.ev[sid] || []; assert.ok(M.used(v) <= M.capacity(q), 'Takt zu voll'); assert.equal(M.used(v) % 1, 0); assert.ok(M.trios(v).every((g) => g.whole), 'halbe Triole'); assert.ok(v.every((e) => !(e.tr && e.dot))); }
+      assert.deepEqual(M.validate(JSON.parse(JSON.stringify(s))).measures, JSON.parse(JSON.stringify(s.measures)));
+    }
+  }
 });
 await test('Klaviatur wie gespielt: Dauer wird Notenwert', () => {
   assert.deepEqual([0.15, 0.5, 1, 1.5, 2, 3, 4, 9].map((q) => Spiel.valueOf(q).join('.')), ['16.0', '8.0', '4.0', '4.1', '2.0', '2.1', '1.0', '1.0']);
@@ -512,6 +550,95 @@ await test('Service Worker listet alle Dateien', () => {
 await test('Seite ohne Inline-Skripte und fremde Server', () => {
   const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
   assert.ok(!/\sstyle="|<style|<script(?![^>]*\ssrc=)|https?:\/\//.test(html));
+});
+
+// ---------- Version 7: Summen, Begleitung, Stimmsatz ----------
+const Summ = await load('summen.js'), Satz = await load('satz.js'), Harm = await load('harmonie.js'), { LIEDER, beatbox, summ } = await import('./summton.mjs');
+const ereignisse = (lied) => { const a = lied.split(' ').map(Number), out = []; let t = 0; for (let i = 0; i < a.length; i += 2) { if (a[i]) out.push({ t, dur: a[i + 1] * 480, midi: a[i], m: [a[i]] }); t += a[i + 1] * 480; } return out; };
+await test('Summen: richtige Töne trotz schiefer Stimmung, Tempo und Rhythmus stimmen', () => {
+  for (const [name, bpm, ks] of [['voegel', 96, 0], ['freude', 104, 2], ['walzer', 120, 1]]) for (const art of ['da', 'la', 'mm']) for (const tief of [0, 12]) {
+    const { x, ref } = summ(LIEDER[name], { bpm, art, tief, seed: tief + 5 }), F = Summ.findNotes(Summ.track(x)), wo = `${name} ${art} ${tief}`;
+    assert.deepEqual(F.notes.map((n) => n.midi + tief), ref.map((r) => r.soll), wo);
+    assert.equal(F.key.ks, ks, `${wo} Tonart`);
+    const R = Summ.fitRhythm(F.notes);
+    assert.ok(Math.abs(R.bpm / bpm - 1) < 0.05, `${wo} Tempo ${R.bpm}`);
+    assert.deepEqual(R.ev.map((e) => e.t), ref.map((r) => r.b * 480), `${wo} Rhythmus`);
+  }
+});
+await test('Summen mit Takt: Verzögerung des Geräts wird ausgeglichen', () => {
+  for (const spaet of [0, 0.09, 0.16]) {
+    const { x, ref } = summ(LIEDER.freude, { bpm: 100, vorher: 0.3 + spaet, seed: 9, fest: true }), n = Summ.findNotes(Summ.track(x)).notes, R = Summ.fitRhythm(n, { tempo: 100, zero: Summ.findZero(n, 100, 0.3) });
+    const gut = R.ev.filter((e, i) => e.t === ref[i].b * 480).length;
+    assert.ok(gut >= ref.length - 3, `${spaet}: ${gut} von ${ref.length}`);
+  }
+});
+await test('Mundschlagzeug: Bassdrum, Snare und Hi-Hat', () => {
+  const folge = [36, 42, 38, 42, 36, 36, 38, 42, 36, 42, 38, 42], H = Summ.findHits(beatbox(folge, { seed: 4 }));
+  assert.equal(H.length, folge.length);
+  assert.ok(H.filter((h, i) => h.midi === folge[i]).length >= 11, H.map((h) => h.midi).join());
+});
+await test('Stille und Rauschen ergeben keine Noten, jede Abtastrate geht', () => {
+  assert.equal(Summ.findNotes(Summ.track(new Float32Array(48000))).notes.length, 0);
+  assert.equal(Summ.findNotes(Summ.track(Float32Array.from({ length: 48000 }, () => Math.random() * 0.01))).notes.length, 0);
+  assert.equal(Summ.findHits(new Float32Array(16000)).length, 0);
+  for (const rate of [44100, 48000, 96000]) { const x = Float32Array.from({ length: rate }, (_, i) => Math.sin((2 * Math.PI * 220 * i) / rate)), c = Summ.pitchAt(Summ.to16k(x, rate), 6000)[0]; assert.ok(Math.abs(c.m - 57) < 0.05, `${rate}: ${c.m}`); }
+});
+await test('Linien schreiben und wieder lesen ergibt dasselbe, auch mit Triolen', () => {
+  const R = (a, b) => a + Math.floor(Math.random() * (b - a));
+  for (let k = 0; k < 600; k++) {
+    const ts = M.TIMES[R(0, M.TIMES.length)].split('/').map(Number), s = M.newSong('x', { insts: ['violin'], bars: 1, ts, ks: R(-5, 6) }), sid = s.parts[0].staves[0].id, cap = (1920 * ts[0]) / ts[1], line = [];
+    for (let t = 0; t < cap * 4;) {
+      if (!Satz.isCompound(ts) && (t % cap) % 480 === 0 && (t % cap) + 480 <= cap && Math.random() < 0.2) { for (let q = 0; q < 3; q++) line.push({ t: t + q * 160, dur: 160, m: [R(60, 80)] }); t += 480; continue; }
+      const dur = [120, 240, 240, 480, 480, 720, 960, 360, 1440][R(0, 9)];
+      if (Math.random() < 0.8) line.push({ t, dur, m: [R(60, 80)] });
+      t += dur;
+    }
+    if (!line.length) continue;
+    Satz.writeLine(s, sid, 0, line); M.tidy(s);
+    for (const m of s.measures) if (m.ev[sid]) assert.ok(Math.abs(M.used(m.ev[sid]) - M.capacity(m)) < 0.01, `voller Takt ${ts}`);
+    assert.deepEqual(Satz.readLine(s, sid).map((x) => [Math.round(x.t), Math.round(x.dur), ...x.m]), line.map((x) => [x.t, x.dur, ...x.m]), ts.join('/'));
+  }
+});
+const melodie = (name, inst, ks, ts = [4, 4]) => { const s = M.newSong(name, { insts: [inst], bars: 1, ks, ts }), sid = s.parts[0].staves[0].id; Satz.writeLine(s, sid, 0, ereignisse(LIEDER[name])); return { s, sid, to: s.measures.length - 1 }; };
+await test('Begleitung: Melodie bleibt, Takte sind voll, Schluss auf dem Grundton', () => {
+  for (const [name, ks, ts] of [['voegel', 0], ['freude', 2], ['walzer', 1, [3, 4]]]) for (const st of Harm.STYLES) for (const seed of [0, 1, 2]) {
+    const { s, sid, to } = melodie(name, st.id === 'klavier' ? 'piano' : 'oboe', ks, ts), davor = JSON.stringify(s.measures.map((m) => m.ev[sid])), H = Harm.harmonize(s, sid, 0, to, { seed, dense: seed === 2 });
+    assert.equal(H.slots.at(-1).c.r, H.tonic, `${name} Schluss`);
+    const ids = Harm.accompany(s, sid, 0, to, st.id, H);
+    M.tidy(s);
+    assert.ok(ids.length);
+    assert.equal(JSON.stringify(s.measures.map((m) => m.ev[sid])), davor, `${name} ${st.id}: Melodie`);
+    for (const m of s.measures) for (const l of Object.values(m.ev)) if (l.length) assert.ok(Math.abs(M.used(l) - M.capacity(m)) < 0.01, `${name} ${st.id}`);
+    if (st.id === 'klavier') assert.equal(s.parts.length, 1, 'linke Hand desselben Klaviers');
+    M.compile(M.validate(JSON.parse(JSON.stringify(s))));
+  }
+});
+await test('Begleitung im Solo-Abschnitt ist nicht stumm', () => {
+  const { s, sid, to } = melodie('voegel', 'flute', 0);
+  M.insertMeasures(s, to + 1, 2);
+  M.setEnsemble(s, 0, to, 'solo', [s.parts[0].id]);
+  const ids = Harm.accompany(s, sid, 0, to, 'pop', Harm.harmonize(s, sid, 0, to));
+  for (const id of ids) assert.ok(M.playersAt(s, 1).has(id));
+});
+await test('Stimmsatz: keine Kreuzungen, keine Quint- und Oktavparallelen', () => {
+  for (const [name, ks, ts] of [['voegel', 0], ['freude', 2], ['walzer', 1, [3, 4]]]) for (const g of Object.keys(Harm.GROUPS)) for (const calm of [false, true]) {
+    const { s, sid, to } = melodie(name, 'piano', ks, ts), H = Harm.harmonize(s, sid, 0, to, { dense: true });
+    Harm.arrange(s, sid, 0, to, g, H, calm);
+    M.tidy(s);
+    const taken = new Set(), L = Harm.GROUPS[g].insts.map((i) => { const p = s.parts.find((q) => q.inst === i && !taken.has(q)); taken.add(p); return Satz.readLine(s, p.staves[0].id); });
+    let was = null, par = 0;
+    for (const t of [...new Set(L.flat().map((x) => x.t))].sort((a, b) => a - b)) {
+      const v = L.map((l) => l.find((x) => x.t <= t && x.t + x.dur > t)?.m[0]);
+      assert.ok(v.every((x) => x > 0), `${name} ${g}: Lücke`);
+      for (let i = 0; i < 3; i++) assert.ok(v[i] >= v[i + 1], `${name} ${g}: Kreuzung`);
+      if (was) for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) { const d = (was[a] - was[b]) % 12, e = (v[a] - v[b]) % 12; if (d === e && (d === 0 || d === 7) && was[a] !== v[a] && was[b] !== v[b]) par++; }
+      was = v;
+    }
+    assert.ok(par <= (calm ? 2 : 0), `${name} ${g} ${calm}: ${par} Parallelen`);
+  }
+});
+await test('Das Mikrofon ist nur für die eigene Seite erlaubt', () => {
+  assert.match(fs.readFileSync(path.join(APP, '../deploy/nginx.conf'), 'utf8'), /Permissions-Policy "camera=\(\), microphone=\(self\)/);
 });
 
 if (failed) process.exit(1);

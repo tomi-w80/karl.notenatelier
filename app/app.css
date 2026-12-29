@@ -359,7 +359,49 @@ dialog::backdrop { background: #0a2d34b0; }
 .toast { padding: 10px 16px; border-radius: 12px; background: var(--case-3); color: #fff; box-shadow: 0 6px 24px #0a2d3466; font-weight: 600; }
 .toast.bad { background: var(--felt); }
 
+/* ---------- Summen ---------- */
+.tb.brass { background: var(--brass); color: var(--case-3); }
+.btn.brass { background: var(--brass); color: var(--case-3); }
+.hum-stage { position: relative; height: clamp(190px, 38dvh, 320px); border-radius: 14px; background: var(--case-3); overflow: hidden; }
+.hum-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hum-note { position: absolute; top: 12px; right: 18px; color: var(--brass); font: 700 46px/1 OldStandard, Georgia, serif; }
+.hum-say { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 !important; max-width: none !important; padding: 10px 18px 12px; color: var(--on); font-weight: 600; text-align: center; text-wrap: balance; }
+.hum-ctl { padding-top: 16px; } .hum[data-s='result'] .hum-ctl { padding-top: 0; }
+.hum-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; }
+.hum-go { display: flex; align-items: center; justify-content: center; gap: 12px; min-width: 236px; min-height: 68px; margin: 6px auto 14px; padding: 0 34px; border: 0; border-radius: 34px; background: var(--felt); color: #fff; font-size: 20px; font-weight: 700; }
+.hum-go .ui { width: 30px; height: 30px; }
+.hum-go.on { background: var(--case); }
+.btns.mid { justify-content: center; } .dbody p.mid { margin: 14px auto 0; text-align: center; }
+.hum .note { color: var(--ink-soft); }
+.hum[data-s='start'] .note { text-align: center; margin-inline: auto; }
+.hum-sheet { max-height: 34dvh; overflow: auto; padding: 4px; border-radius: 12px; background: #fff; }
+.hum-sheet .ev { cursor: pointer; }
+.hum-sheet .sel, .hum-sheet .sel .l { fill: var(--sel); stroke: var(--sel); }
+.hum-edit { min-height: 58px; display: grid; align-items: center; } .hum-edit p { margin: 0; } .hum-edit .chips { margin: 8px 0; } .hum-edit .chips button { display: inline-flex; align-items: center; gap: 6px; }
+.hum-edit output { align-self: center; min-width: 52px; font: 700 24px/1 OldStandard, Georgia, serif; }
+.hum-who { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
+.hum-who button { flex: none; display: grid; justify-items: center; gap: 4px; min-width: 88px; padding: 10px 8px 8px; border: 0; border-radius: 12px; background: #fff; font-weight: 600; font-size: 13px; scroll-snap-align: center; }
+.hum-who .inst { width: 34px; height: 34px; color: var(--case); }
+.hum-who [aria-pressed='true'] { background: var(--case); color: #fff; } .hum-who [aria-pressed='true'] .inst { color: var(--brass); }
+.hum-set details { margin-top: 12px; border-radius: 12px; background: #e6efed; } .hum-set summary { padding: 13px 16px; font-weight: 700; cursor: pointer; }
+.hum-set details[open] { padding: 0 16px 14px; } .hum-set details[open] summary { padding-inline: 0; } .hum-set h3 { margin-top: 10px; }
+
+/* ---------- Begleitung und Stimmsatz ---------- */
+.styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.styles button { display: grid; grid-template-columns: 40px 1fr; gap: 1px 12px; align-items: center; padding: 11px 12px; border: 0; border-radius: 12px; background: #fff; text-align: left; }
+.styles .inst { grid-row: 1 / 3; width: 38px; height: 38px; stroke-width: 1.3; color: var(--case); } .styles b { align-self: end; } .styles small { align-self: start; color: var(--ink-soft); line-height: 1.3; }
+.styles [aria-pressed='true'] { background: var(--case); color: #fff; } .styles [aria-pressed='true'] .inst { color: var(--brass); } .styles [aria-pressed='true'] small { color: var(--on-soft); }
+.chords { display: flex; flex-wrap: wrap; gap: 6px; max-height: 208px; overflow-y: auto; margin-bottom: 10px; }
+.chords .cbar { display: flex; align-items: stretch; border-radius: 9px; background: #fff; overflow: hidden; } .chords i { align-self: center; padding: 0 2px 0 9px; color: var(--ink-soft); font-size: 12px; font-style: normal; }
+.chords button { min-width: 48px; min-height: 46px; padding: 0 10px; border: 0; background: none; font: 700 19px/1 OldStandard, Georgia, serif; }
+.chords [aria-pressed='true'] { background: var(--sel); color: #fff; } .chords .now { background: var(--felt); color: #fff; }
+#b-info { margin: 12px 0 0; }
+.btn[aria-pressed='true'] { background: var(--case); color: #fff; }
+.btns.end { position: sticky; bottom: -22px; margin: 8px -22px -22px; padding: 12px 22px 18px; background: #f4f8f7; box-shadow: 0 -1px 0 var(--line); }
+@media (max-width: 620px) { .hum-stage { height: clamp(170px, 27dvh, 240px); } .hum-ctl .cols, .cols:has(#b-mel) { grid-template-columns: 1fr 1fr; gap: 0 10px; } .styles { grid-template-columns: 1fr 1fr; } .styles button { grid-template-columns: 1fr; justify-items: start; align-content: start; gap: 4px; } .styles b { align-self: start; } .styles .inst { grid-row: auto; width: 30px; height: 30px; } .styles small { font-size: 12px; } .btns.end .btn { flex: 1; padding: 0 8px; } }
+
 @media (max-width: 1320px) { .tools { gap: 5px; } .tools .grp { padding-left: 5px; } .tools .val { width: 38px; } .seg button { padding: 0 8px; } .zoomv { min-width: 42px; } #more .tb span { display: none; } .signs { gap: 6px; } .signs .grp { padding-left: 6px; } .signs .val.wide { width: 41px; } .signs .tb { padding: 0 7px; gap: 5px; } }
+@media (max-width: 1200px) { .transport .wide:not(.brass) span { display: none; } .mixtop .tb { font-size: 13px; padding-inline: 8px; gap: 6px; } }
 @media (max-width: 1100px) { .saved:not(.bad) { display: none; } .mixer { width: 236px; } }
 @media (max-width: 860px) {
   .seg button { padding: 0 11px; }
