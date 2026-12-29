@@ -718,5 +718,32 @@ await test('Das Mikrofon ist nur für die eigene Seite erlaubt', () => {
   assert.match(fs.readFileSync(path.join(APP, '../deploy/nginx.conf'), 'utf8'), /Permissions-Policy "camera=\(\), microphone=\(self\)/);
 });
 
+// ---------- Version 8: Noten fotografieren ----------
+const Zeilen = await load('zeilen.js'), Lesen = await load('lesen.js');
+await test('Notenlinien finden: gerade, schief, mit Schatten', () => {
+  for (const [schief, schatten] of [[0, 0], [0.04, 0.5], [-0.06, 0.4]]) {
+    const w = 1400, h = 1000, d = new Uint8Array(w * h), rows = [200, 500, 800];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = 235;
+      if (x > 100 && x < 1300) for (const r of rows) for (let i = -2; i <= 2; i++) if (Math.abs(y - (r + i * 14 + (x - 700) * schief)) < 1) v = 40;
+      d[y * w + x] = v * (1 - (schatten * x) / w);
+    }
+    const P = Zeilen.findPage({ w, h, d });
+    assert.equal(P.staves.length, 3, `${schief} ${schatten}: ${P.staves.length} Zeilen`);
+    P.staves.forEach((z, i) => { assert.ok(Math.abs(z.s(700) - 14) < 0.7); if (!P.a) assert.ok(Math.abs(z.y(700) - rows[i]) < 3); });
+  }
+  assert.equal(Zeilen.findPage({ w: 600, h: 600, d: new Uint8Array(360000).fill(220) }).staves.length, 0);
+});
+await test('Noten lesen: Tonart, Vorzeichen und Taktfüllung', () => {
+  const xs = Float32Array.from({ length: 700 }, (_, i) => i), z = (k, x, r, o = {}) => ({ g: /^k/.test(k) && k !== 'kreuz' ? 0 : /^r/.test(k) ? 1 : ['kreuz', 'be', 'nat'].includes(k) ? 2 : k === 'G' ? 3 : k === 'strich' ? 4 : 5, k, x, r, p: 0.9, d: { [k]: 0.9 }, punkt: 0, hoch: 1, runter: 0, bogenan: 0, bogenaus: 0, ...o });
+  // G-Dur, 3/4: g a h | c. (unsicher Viertel oder Achtel) d | fis bleibt bis zum Taktende erhöht
+  const S = [z('G', 40, 22), z('kreuz', 70, 16), z('z3', 90, 18), z('z4', 90, 22), z('k4', 130, 22), z('k4', 170, 21), z('k4', 210, 20), z('strich', 240, 20), z('k4', 270, 19, { punkt: 0.9 }), z('k8', 320, 18, { d: { k8: 0.5, k4: 0.6 } }), z('k4', 360, 17), z('strich', 400, 20), z('kreuz', 420, 23), z('k4', 440, 23), z('k4', 480, 23), z('r4', 520, 20), z('strich', 560, 20)];
+  const R = Lesen.toSong([[{ S, xs, x0: 0, x1: 600, y: 100, y0: 100, y1: 100, s: 12 }]]), ev = R.song.measures.map((m) => Object.values(m.ev)[0].map((e) => `${e.n.map((n) => n.s + (n.a > 0 ? '#' : '')).join('+') || 'r'}/${e.d}${e.dot ? '.' : ''}`).join(' '));
+  assert.equal(R.song.measures[0].ks, 1);
+  assert.deepEqual(R.song.measures[0].ts, [3, 4]);
+  assert.deepEqual(ev, ['32/4 33/4 34/4', '35/4. 36/8 37/4', '31#/4 31#/4 r/4']);
+  assert.deepEqual(R.bad, []);
+});
+
 if (failed) process.exit(1);
 console.log(`✓ Notenatelier: ${n} Prüfungen`);

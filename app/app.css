@@ -403,6 +403,20 @@ dialog::backdrop { background: #0a2d34b0; }
 #b-info { margin: 12px 0 0; }
 .btn[aria-pressed='true'] { background: var(--case); color: #fff; }
 .btns.end { position: sticky; bottom: -22px; margin: 8px -22px -22px; padding: 12px 22px 18px; background: #f4f8f7; box-shadow: 0 -1px 0 var(--line); }
+/* ---------- Noten fotografieren ---------- */
+.foto-stage { position: relative; height: clamp(200px, 40dvh, 360px); border-radius: 14px; background: var(--case-3); overflow: hidden; }
+.foto-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.foto[data-s='think'] .foto-stage { height: clamp(260px, 56dvh, 560px); }
+.foto[data-s='result'] .foto-stage { position: sticky; top: 0; z-index: 2; height: clamp(120px, 22dvh, 190px); }
+.foto-stage .hum-say:empty { display: none; }
+.foto-stage.bad .hum-say { background: var(--felt); color: #fff; }
+.foto-ctl { padding-top: 14px; } .foto progress { display: block; width: 100%; height: 12px; margin: 4px 0 16px; accent-color: var(--case); }
+.foto .mid { justify-content: center; }
+.tips { display: grid; gap: 4px; width: fit-content; max-width: 66ch; margin: 18px auto 12px; padding-left: 20px; } .foto[data-s='start'] .note { text-align: center; margin-inline: auto; }
+.foto-sheet { margin-bottom: 14px; max-height: 40dvh; } .foto-sum { margin: 14px 0 10px; }
+.foto-sheet .doubt, .foto-sheet .doubt .l { fill: var(--felt); stroke: var(--felt); }
+.foto-sheet .here, .foto-sheet .here .l { fill: var(--sel); stroke: var(--sel); }
+.foto-bad { max-height: 104px; overflow: auto; } .foto-bad button { border-color: var(--felt); }
 @media (max-width: 620px) { .hum-stage { height: clamp(170px, 27dvh, 240px); } .hum-ctl .cols, .cols:has(#b-mel) { grid-template-columns: 1fr 1fr; gap: 0 10px; } .styles { grid-template-columns: 1fr 1fr; } .styles button { grid-template-columns: 1fr; justify-items: start; align-content: start; gap: 4px; } .styles b { align-self: start; } .styles .inst { grid-row: auto; width: 30px; height: 30px; } .styles small { font-size: 12px; } .btns.end .btn { flex: 1; padding: 0 8px; } }
 
 @media (max-width: 1320px) { .tools { gap: 5px; } .tools .grp { padding-left: 5px; } .tools .val { width: 38px; } .seg button { padding: 0 8px; } .zoomv { min-width: 42px; } #more .tb span { display: none; } .signs { gap: 6px; } .signs .grp { padding-left: 6px; } .signs .val.wide { width: 41px; } .signs .tb { padding: 0 7px; gap: 5px; } }
