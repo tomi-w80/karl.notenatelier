@@ -3,7 +3,7 @@ import { LINE } from './zeilen.js';
 import { DUR, decompose, keyAlter, newEvent, newMeasure, newPart, newSong, tidy } from './model.js';
 
 const sig = (v) => 1 / (1 + Math.exp(-v)), HEAD = { k1: 1, k2: 2, k4: 4, k8: 8, k16: 16, k32: 32 }, REST = { r1: 1, r2: 2, r4: 4, r8: 8, r16: 16, r32: 32 }, VALUES = [1, 2, 4, 8, 16, 32];
-const ACC = { kreuz: 1, be: -1, nat: 0 }, BAR = ['strich', 'doppel', 'auf', 'zu'];
+const ACC = { kreuz: 1, be: -1, nat: 0 }, BAR = ['strich', 'doppel', 'auf', 'zu'], sides = (k) => (k === 'beide' ? ['zu', 'auf'] : [k]);
 const CLEF = { G: { bottom: 30, clef: 'treble', row: 22 }, F: { bottom: 18, clef: 'bass', row: 18 }, G8: { bottom: 30, clef: 'treble8', row: 22 }, C: { bottom: 24, clef: 'alto', row: 20 } };
 
 // Ausgabe des Netzes → Zeichen [{ k, x, r, p, … }]. x in Punkten des Streifens, r: halbe Abstände von oben, 20 = mittlere Linie
@@ -243,14 +243,14 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
     key = ks[si];
     // Taktstriche: Was in den meisten Zeilen an derselben Stelle steht
     const marks = [];
-    r.forEach((z, i) => z.bars.forEach((b) => { const X = sys[si][i].page(b.x), m = marks.find((q) => Math.abs(q.X - X) < sys[si][i].s * 1.2 && !q.by.has(i)); if (m) { m.by.add(i); m.k.push(b.k); m.p += b.p; } else marks.push({ X, by: new Set([i]), k: [b.k], p: b.p }); }));
+    r.forEach((z, i) => z.bars.forEach((b) => { const X = sys[si][i].page(b.x), m = marks.find((q) => Math.abs(q.X - X) < sys[si][i].s * 1.2 && !q.by.has(i)); if (m) { m.by.add(i); m.k.push(...sides(b.k)); m.p += b.p; } else marks.push({ X, by: new Set([i]), k: sides(b.k), p: b.p }); }));
     let bars = marks.filter((m) => (r.length === 1 ? m.p > 0.4 : m.by.size * 2 > r.length || (m.by.size * 2 === r.length && m.p / m.by.size > 0.6))).sort((a, b) => a.X - b.X);
     const lefts = r.map((z, i) => sys[si][i].page(z.start)), left = Math.min(...lefts), right = Math.max(...sys[si].map((z) => z.page(Infinity)));
     // Kommt ein „:“ am Zeilenanfang vor, ist das kein eigener Takt
-    const lead = bars.filter((b) => b.X <= left + sys[si][0].s * 0.5), rs0 = r.some((z) => z.bars.some((b) => b.k === 'auf' && b.x < z.start + 1.5 * LINE)) || lead.some((b) => b.k.includes('auf'));
+    const lead = bars.filter((b) => b.X <= left + sys[si][0].s * 0.5), rs0 = r.some((z) => z.bars.some((b) => sides(b.k).includes('auf') && b.x < z.start + 1.5 * LINE)) || lead.some((b) => b.k.includes('auf'));
     bars = bars.filter((b) => !lead.includes(b));
     const edges = [{ X: left - sys[si][0].s, k: rs0 ? ['auf'] : [] }, ...bars];
-    if (right - edges[edges.length - 1].X > sys[si][0].s * 3) edges.push({ X: right + 9, k: [] });
+    if (right - edges[edges.length - 1].X > sys[si][0].s * 3) edges.push({ X: right + 9, k: [], loose: true });
     for (let e = 0; e + 1 < edges.length; e++) {
       const a = edges[e], b = edges[e + 1], rows = r.map((z, i) => { const P = sys[si][i].page, inn = (q) => P(q.x) > a.X && P(q.x) <= b.X; return { notes: z.notes.filter(inn).map((n) => ({ ...n, X: P(n.x) })), rests: z.rests.filter(inn).map((n) => ({ ...n, X: P(n.x) })), tris: z.tris.filter(inn), digits: z.digits.filter((t) => P(t.x) <= b.X && (e === 0 || P(t.x) > a.X)), times: z.times.filter((t) => P(t.x) > a.X && P(t.x) <= b.X || (e === 0 && P(t.x) <= a.X)), keys: z.keys.filter((k) => Math.abs(P(k.x) - a.X) < sys[si][i].s * 1.2) }; });
       const T = rows.flatMap((q) => q.times).sort((x, y) => y.p - x.p)[0], K = rows.flatMap((q) => q.keys), thin = b.X - a.X < sys[si][0].s * 6, some = rows.some((q) => q.notes.some((n) => !thin || n.p > 0.5) || q.rests.some((n) => !thin || n.p > 0.6));
@@ -258,7 +258,7 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
       if (T && (some || e + 2 === edges.length)) ts = T;
       if (!some) { if (b.X - a.X < sys[si][0].s * 5 || !e && b.X - left < sys[si][0].s * (Math.max(...r.map((z) => z.start)) / LINE + 4) || !edges[e + 2] && e) { if (raw.length && b.k.includes('zu')) raw[raw.length - 1].re = 1; if (b.k.includes('auf')) b.k = ['auf']; continue; } }
       const full = Array.from({ length: many }, (_, k) => rows[sys[si].slot.indexOf(k)] || { notes: [], rests: [], tris: [], digits: [], times: [], keys: [] });
-      raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows: full, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu') });
+      raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows: full, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu'), loose: !!b.loose, s: sys[si][0].s, lx: [Math.max(a.X, left), Math.min(b.X, right)], lids: (sys[si][0].over || []).map(([p, q]) => [sys[si][0].page(p), sys[si][0].page(q)]) }); // nur über der obersten Zeile, sonst sind es die Linien der Zeile darüber
     }
   });
   if (!raw.length) return null;
@@ -280,6 +280,31 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
     if (!i && !seen.length) guessed = true;
     i = j;
   }
+  // Ein Takt ohne Taktstrich am Zeilenende geht in der nächsten Zeile weiter: beide Hälften zusammensetzen
+  for (let i = 0; i + 1 < raw.length; i++) {
+    const a = raw[i], b = raw[i + 1], cap = (1920 * a.ts[0]) / a.ts[1];
+    if (!a.loose || a.sys === b.sys || b.rs || b.ts.join() !== a.ts.join()) continue;
+    const len = (m) => m.rows.map((q) => bar(q.notes, q.rests, cap, q.tris, true).ev.reduce((s, e) => Math.max(s, e.at + e.len), 0)), A = len(a), B = len(b), both = A.map((v, k) => (v && B[k] ? v + B[k] : 0)).filter(Boolean);
+    if (!both.length || !both.includes(cap) || both.some((v) => v > cap * 1.3)) continue;
+    const all = (m) => m.rows.flatMap((q) => [...q.notes, ...q.rests]).map((n) => n.X), s = sys[a.sys][0].s, by = Math.max(...all(a)) + s * 4 - Math.min(...all(b));
+    a.rows.forEach((q, k) => {
+      const z = b.rows[k], first = [...z.notes, ...z.rests][0], last = [...q.notes, ...q.rests][0], move = first && last ? last.x + ((first.X + by - last.X) * LINE) / s - first.x : 0;
+      for (const f of ['notes', 'rests']) q[f] = [...q[f], ...z[f].map((n) => ({ ...n, x: n.x + move, X: n.X + by }))];
+      q.tris = [...q.tris, ...z.tris.map((n) => ({ ...n, x: n.x + move }))];
+    });
+    a.re = b.re; a.loose = false; a.lids = b.lids; a.lx = b.lx; a.lsys = b.sys;
+    raw.splice(i + 1, 1);
+  }
+  // Klammern über den Takten: Die erste endet am Wiederholungszeichen, die zweite beginnt dort
+  const under = (m, [l, r], part = 0.6) => Math.min(m.lx[1], r) - Math.max(m.lx[0], l) > (m.lx[1] - m.lx[0]) * part, on = (m) => m.lsys ?? m.sys;
+  raw.forEach((m, i) => {
+    const next = raw[i + 1];
+    if (!m.re || !next) return;
+    const one = m.lids.find((l) => Math.abs(l[1] - m.lx[1]) < m.s * 3 && under(m, l)), two = next.lids.find((l) => l[0] > next.lx[0] - next.s * 3 && l[0] < next.lx[0] + next.s * (on(next) === on(m) ? 3 : 12) && under(next, l, 0.4));
+    if (!one || !two) return;
+    for (let k = i; k >= 0 && i - k < 4 && on(raw[k]) === on(m) && under(raw[k], one) && (k === i || !raw[k].re); k--) raw[k].vt = 1;
+    for (let k = i + 1; k < raw.length && k - i <= 4 && on(raw[k]) === on(next) && under(raw[k], two, 0.4); k++) raw[k].vt = 2;
+  });
   // Violin- und Bassschlüssel unter einer Klammer sind zwei Hände am Klavier, darüber steht vielleicht noch eine Melodie
   const names = clefs.map((c) => CLEF[c].clef), hands = many === 2 ? names[1] === 'bass' : many === 3 && names[0] === 'treble' && names[1] === 'treble' && names[2] === 'bass';
   const song = newSong(title, { insts: ['piano'], bars: 1 });
@@ -289,6 +314,7 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
     const M = newMeasure(m.ts, m.ks), cap = (1920 * m.ts[0]) / m.ts[1], open = mi === 0 || raw[mi - 1].re || m.re || mi === raw.length - 1, got = together(m.rows, cap, open, sys[m.sys][0].s);
     if (m.rs && mi) M.rs = true;
     if (m.re) M.re = 2;
+    if (m.vt) M.vt = m.vt;
     // Auftakt: am Anfang des Liedes stehen die Pausen vorn
     const len = Math.max(...got.map((g) => g.ev.reduce((s, e) => Math.max(s, e.at + e.len), 0))), late = mi === 0 && len > 0 && len < cap && len % 120 === 0 ? cap - len : 0;
     got.forEach((g, i) => {

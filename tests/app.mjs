@@ -785,6 +785,19 @@ await test('Klammern: Welche Zeilen klingen zusammen?', async () => {
   assert.equal(page(eng, 1, 'GFGFGF'), '1,1,1,1,1,1'); // gleiche Abstände: nichts spricht für Paare
   assert.equal(page([100, 220, 340, 600, 720, 840], 3, 'GGFGGF', { left: true }), '3,3');
 });
+await test('Zerrissene Notenzeile wird wieder eine', () => {
+  const z = (x0, x1, y) => ({ x0, x1, y: (x) => y + (x - 100) * -0.02, s: () => 10, good: 1 });
+  const l = Zeilen.mend([z(500, 900, 200), z(100, 440, 200), z(100, 900, 420), z(100, 400, 640), z(520, 900, 700)]);
+  assert.deepEqual(l.map((q) => [q.x0, q.x1]), [[100, 900], [100, 900], [100, 400], [520, 900]]); // das letzte Paar liegt nicht in einer Linie
+  assert.ok(Math.abs(l[0].y(470) - 192.6) < 0.5);
+});
+await test('Abfotografiert: Takt über das Zeilenende, Wiederholung mit 1. und 2. Mal', () => {
+  const xs = Float32Array.from({ length: 700 }, (_, i) => i), z = (k, x, r = 20) => ({ g: /^k/.test(k) ? 0 : ['strich', 'zu', 'auf', 'beide'].includes(k) ? 4 : /^z/.test(k) ? 5 : 3, k, x, r, p: 0.9, d: { [k]: 0.9 }, punkt: 0, hoch: 1, runter: 0, bogenan: 0, bogenaus: 0 });
+  const row = (y, S, over = []) => ({ S: [z('G', 40, 22), ...S], xs, x0: 0, x1: 600, y, y0: y, y1: y, s: 12, over }), four = (x) => [0, 1, 2, 3].map((i) => z('k4', x + i * 40));
+  const R = Lesen.toSong([[row(100, [z('z4', 80, 18), z('z4', 80, 22), ...four(120), z('strich', 280), ...four(320).slice(0, 3)])], [row(400, [z('k4', 120), z('strich', 170), ...four(200), z('zu', 370), ...four(400), z('strich', 570)], [[175, 365], [375, 560]])]]);
+  assert.deepEqual(R.song.measures.map((m) => Object.values(m.ev)[0].map((e) => e.d).join()), ['4,4,4,4', '4,4,4,4', '4,4,4,4', '4,4,4,4']);
+  assert.deepEqual(R.song.measures.map((m) => [m.re || 0, m.vt || 0].join()), ['0,0', '0,0', '2,1', '0,2']);
+});
 await test('Abfotografiert: schweigende Zeilen fehlen im System', () => {
   const xs = Float32Array.from({ length: 700 }, (_, i) => i), z = (k, x, r) => ({ g: /^k/.test(k) ? 0 : k === 'strich' ? 4 : /^z/.test(k) ? 5 : 3, k, x, r, p: 0.9, d: { [k]: 0.9 }, punkt: 0, hoch: 1, runter: 0, bogenan: 0, bogenaus: 0 });
   const row = (clef, y, r) => ({ S: [z(clef, 40, clef === 'F' ? 18 : 22), z('k1', 200, r), z('strich', 560, 20)], xs, x0: 0, x1: 600, y, y0: y, y1: y, s: 12 });
