@@ -45,6 +45,15 @@ await test('Beispiellied hat volle Takte', () => {
   const s = demoSong();
   for (const m of s.measures) for (const l of Object.values(m.ev)) if (l.length) assert.equal(M.used(l), M.capacity(m));
 });
+await test('Kopieren in den Bassschlüssel: C bleibt C, nur tiefer', async () => {
+  const Q = await load('satz.js'), left = Q.staffRange('piano', 'bass', true), up = (l, f, t, r = [0, 127], line) => l.map((m) => m + 12 * Q.octaveClef(l, r, f, t, line));
+  assert.deepEqual(up([60, 62, 64, 67], 'treble', 'bass', left), [48, 50, 52, 55]);
+  assert.deepEqual(up([72, 74, 76, 79], 'treble', 'bass', left), [48, 50, 52, 55]);
+  assert.deepEqual(up([48, 50, 52], 'bass', 'treble'), [60, 62, 64]);
+  assert.deepEqual(up([60, 64], 'treble', 'bass', Q.staffRange('cello', 'bass')), [48, 52], 'auch wenn das Cello das C oben spielen könnte');
+  const line = [72, 74, 76, 79, 77, 76, 74, 67, 69];
+  assert.equal(Q.octaveClef([79, 77], left, 'treble', 'bass', line), Q.octaveClef([67, 69], left, 'treble', 'bass', line), 'einzeln kopierte Takte rücken gleich weit');
+});
 await test('Takte zu anderen Instrumenten kopieren', async () => {
   const Q = await load('satz.js'), s = M.newSong('x', { insts: ['flute', 'trombone', 'sax', 'drums', 'tenor', 'viola'], bars: 4 }), sid = Object.fromEntries(s.parts.map((p) => [p.inst, p.staves[0].id])), N = (d, st, a = 0) => M.newEvent(d, 0, [{ s: st, a }]);
   s.measures[0].ev[sid.flute] = [N(1, 42)];

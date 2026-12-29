@@ -1,7 +1,7 @@
 // Werkzeug „Kopieren“: Takte antippen und auf andere Instrumente ziehen.
 // x: was dieses Werkzeug von der Partitur braucht (siehe app.js)
 import * as M from './model.js';
-import { octaveInto, staffRange } from './satz.js';
+import { octaveClef, staffRange } from './satz.js';
 import { esc, ui } from './ui.js';
 
 const list = (l) => (l.length > 4 ? `${l.slice(0, 3).join(', ')} und ${l.length - 3} weitere` : l.length > 1 ? `${l.slice(0, -1).join(', ')} und ${l.at(-1)}` : l[0] || '');
@@ -18,7 +18,7 @@ export function barTool(x) {
   }
   const octFor = (c, sid) => {
     const s = M.staffById(song(), sid), m = M.barMidis(c);
-    return s.clef === 'perc' || !m.length || x.pref('gleich') ? 0 : octaveInto(m, staffRange(s.part.inst, s.clef, s.part.staves.length > 1));
+    return s.clef === 'perc' || !m.length || x.pref('hoehe') ? 0 : octaveClef(m, staffRange(s.part.inst, s.clef, s.part.staves.length > 1), c.clef, s.clef, c.line);
   };
 
   // ---------- Kopieren ----------
@@ -37,11 +37,11 @@ export function barTool(x) {
     x.fresh(ids);
     const moved = done.filter((sid) => oct.get(sid)), quiet = done.map((sid) => M.partOfStaff(s, sid)).filter((p, i, l) => l.indexOf(p) === i && c.bars.some((_, k) => { const w = M.playersAt(song(), at + k); return w && !w.has(p.id); }));
     const n = moved.length ? Math.abs(oct.get(moved[0])) : 0, same = moved.every((sid) => oct.get(sid) === oct.get(moved[0]));
-    x.toast(`${bars(at, last - 1)} steht jetzt bei: ${list(done.map(nameOf))}.${moved.length ? ` ${list(moved.map(nameOf))}: ${same ? `${n === 1 ? 'eine Oktave' : `${n} Oktaven`} ${oct.get(moved[0]) < 0 ? 'tiefer' : 'höher'}` : 'in passender Oktave'}, damit es spielbar ist.` : ''}`, false, 5200);
+    x.toast(`${bars(at, last - 1)} steht jetzt bei: ${list(done.map(nameOf))}.${moved.length ? ` ${list(moved.map(nameOf))}: ${same ? `${n === 1 ? 'eine Oktave' : `${n} Oktaven`} ${oct.get(moved[0]) < 0 ? 'tiefer' : 'höher'}` : 'in passender Oktave'}, die Töne heißen gleich.` : ''}`, false, 5200);
     if (quiet.length) x.toast(`${list(quiet.map((p) => p.name))} ${quiet.length > 1 ? 'sind' : 'ist'} hier stumm, weil „${M.ENSEMBLES[M.ensembleAt(song(), at).k][0]}“ eingestellt ist. Das änderst du über die Taktnummer.`, true, 7000);
     return true;
   }
-  const take = () => M.takeBars(song(), block.sid, block.a, block.b);
+  const take = () => ({ ...M.takeBars(song(), block.sid, block.a, block.b), line: M.barMidis(M.takeBars(song(), block.sid, 0, song().measures.length - 1)) });
   function copy() { if (!block) return; clip = take(); x.toast(`${bars(block.a, block.b)} (${nameOf(block.sid)}) kopiert. Tippe auf einen anderen Takt und dann auf „Einfügen“.`); draw(); }
   function paste() {
     if (!block || !clip) return;
@@ -95,13 +95,13 @@ export function barTool(x) {
     const to = g?.to;
     c.dataset.id = '';
     c.innerHTML = to?.length ? `<div class="what tk-what">${esc(list(to.map(nameOf)))}<small>loslassen, dann stehen die Noten dort</small></div>`
-      : `<div class="what tk-what">${bars(block.a, block.b)}<small>${esc(nameOf(block.sid))}</small></div><button class="tb" type="button" data-t="pick">${ui('cast')}Instrumente wählen</button><button class="tb" type="button" data-t="copy">${ui('copy')}Kopieren</button>${clip ? `<button class="tb" type="button" data-t="paste">${ui('import')}Einfügen</button>` : ''}<i class="sep"></i><button class="tb" type="button" data-t="oct" aria-pressed="${!x.pref('gleich')}" title="Rückt die Noten um Oktaven, wenn das Instrument sie sonst nicht spielen kann">${ui('pitch')}Oktave anpassen</button><button class="tb del" type="button" data-t="clear" aria-label="Takt leeren" title="Takt leeren">${ui('trash')}</button><button class="tb" type="button" data-t="off" aria-label="Auswahl aufheben" title="Auswahl aufheben">${ui('x')}</button>`;
+      : `<div class="what tk-what">${bars(block.a, block.b)}<small>${esc(nameOf(block.sid))}</small></div><button class="tb" type="button" data-t="pick">${ui('cast')}Instrumente wählen</button><button class="tb" type="button" data-t="copy">${ui('copy')}Kopieren</button>${clip ? `<button class="tb" type="button" data-t="paste">${ui('import')}Einfügen</button>` : ''}<i class="sep"></i><button class="tb" type="button" data-t="oct" aria-pressed="${!x.pref('hoehe')}" title="Ein C bleibt ein C, im Bassschlüssel klingt es nur tiefer">${ui('pitch')}Oktave anpassen</button><button class="tb del" type="button" data-t="clear" aria-label="Takt leeren" title="Takt leeren">${ui('trash')}</button><button class="tb" type="button" data-t="off" aria-label="Auswahl aufheben" title="Auswahl aufheben">${ui('x')}</button>`;
     c.hidden = false;
   }
   x.card.addEventListener('click', (e) => {
     const t = e.target.closest('[data-t]')?.dataset.t;
     if (!t || !on()) return;
-    if (t === 'oct') { x.pref('gleich', !x.pref('gleich')); x.toast(x.pref('gleich') ? 'Die Noten bleiben genau gleich hoch, auch wenn das Instrument sie eigentlich nicht spielen kann.' : 'Zu hohe oder zu tiefe Noten rücken um Oktaven, damit das Instrument sie spielen kann.'); card(); } else ({ pick: () => pick(), copy, paste, clear, off: () => { block = null; draw(); } })[t]();
+    if (t === 'oct') { x.pref('hoehe', !x.pref('hoehe')); x.toast(x.pref('hoehe') ? 'Die Noten klingen genau gleich hoch, auch wenn sie dann weit über oder unter den Linien stehen.' : 'Die Töne heißen gleich, ein C bleibt ein C. Im Bassschlüssel klingen sie tiefer, damit sie in die Linien passen.'); card(); } else ({ pick: () => pick(), copy, paste, clear, off: () => { block = null; draw(); } })[t]();
   });
 
   // ---------- Finger, Stift, Maus ----------

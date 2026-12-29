@@ -15,13 +15,13 @@ const FL=await mid(fl,0),um=(s,o)=>s.replace(/\d+(?=\/)/g,v=>+v+12*o);ok(FL.spli
 await p.click('[data-mode=bars]');ok(/Tippe auf einen Takt/.test(await p.textContent('#hint')),'Hinweis erklärt das Werkzeug');
 // ---- Maus: direkt runterziehen ----
 await maus(await at(0,fl),await at(0,Math.max(I('sax'),I('trombone'),I('trumpet'))));
-ok(await mid(I('sax'),0)===FL&&await mid(I('trumpet'),0)===FL,'Saxofon und Trompete haben denselben Takt');ok(await mid(I('trombone'),0)===um(FL,-1),'Posaune: dieselben Noten, eine Oktave tiefer',await mid(I('trombone'),0));
-ok(await mid(I('drums'),0)===''&&await mid(I('violin'),0)==='','nur bis dahin, wo losgelassen wurde');ok(/Posaune: eine Oktave tiefer/.test(await p.textContent('#toasts')),'Meldung nennt die Oktave');
+ok(await mid(I('sax'),0)===FL&&await mid(I('trumpet'),0)===FL,'Saxofon und Trompete haben denselben Takt');ok(await mid(I('trombone'),0)===um(FL,-2),'Posaune: Töne heißen gleich und stehen in den Bass-Linien',await mid(I('trombone'),0));
+ok(await mid(I('drums'),0)===''&&await mid(I('violin'),0)==='','nur bis dahin, wo losgelassen wurde');ok(/Posaune: 2 Oktaven tiefer, die Töne heißen gleich/.test(await p.textContent('#toasts')),'Meldung nennt die Oktave');
 await p.click('#b-undo');await W(200);ok(await mid(I('sax'),0)===''&&await mid(I('trombone'),0)===''&&await mid(fl,0)===FL,'ein Schritt zurück nimmt alles weg');
 // ---- Finger: antippen, dann ziehen ----
 await p.click('[data-t=off]').catch(()=>{});await tipp(await at(0,fl));ok(await p.locator('.tk.von').count()===1,'Tippen markiert den Takt');
 const y0=await S(()=>document.querySelector('#scroll').scrollTop);await finger(await at(0,fl),await at(0,I('trombone')));
-ok(await mid(I('sax'),0)===FL&&await mid(I('trombone'),0)===um(FL,-1),'mit dem Finger runtergezogen');ok(await S(()=>document.querySelector('#scroll').scrollTop)===y0,'das Blatt bleibt dabei stehen');
+ok(await mid(I('sax'),0)===FL&&await mid(I('trombone'),0)===um(FL,-2),'mit dem Finger runtergezogen');ok(await S(()=>document.querySelector('#scroll').scrollTop)===y0,'das Blatt bleibt dabei stehen');
 // ---- hochziehen ----
 await tipp(await at(0,I('trombone')));await maus(await at(0,I('trombone')),await at(0,I('trombone')-1));ok(await p.locator('.tk.von').count()===1,'hochziehen geht auch');
 // ---- am Rand läuft das Blatt mit ----
@@ -37,6 +37,8 @@ await p.click('[data-t=clear]');await W(200);ok(await mid(I('sax'),3)==='','Takt
 await tipp(await at(0,fl));await p.click('[data-t=oct]');await p.click('[data-t=pick]');ok(await p.locator('.tk-list input').count()===R.length-1,'Liste zeigt alle anderen Stimmen');await p.click('dialog [data-a=alle]');await p.click('dialog [data-a=los]');await W(500);
 ok(await mid(I('trombone'),0)===FL,'ohne Anpassen bleibt die Höhe genau gleich');ok(await mid(I('piano'),0)===FL&&await mid(I('violin'),0)===FL,'alle Instrumente auf einmal');ok(await mid(I('drums'),0)===''&&/Schlagzeug ist ausgelassen/.test(await p.textContent('#toasts')),'Schlagzeug wird mit Hinweis ausgelassen');
 await p.click('[data-t=oct]');
+// ---- rechte Hand in die linke ----
+{const k=I('piano');await S(()=>document.querySelector('#toasts').replaceChildren());await p.click('[data-t=off]');await maus(await at(0,k),await at(0,k+1));const [A,B]=[await mid(k,0),await mid(k+1,0)].map(t=>t.split(' ').map(v=>+v.split('/')[0]));ok(A.length===4&&A.every((v,i)=>(v-B[i])%12===0&&B[i]<=62&&B[i]>=40),'linke Hand: C bleibt C, steht in den Bass-Linien',A+' → '+B)}
 // ---- Über das Menü an der Taktnummer ----
 await p.click('[data-mode=select]');ok(await p.locator('.tk').count()===0,'andere Werkzeuge: kein Rahmen mehr');await p.click('[data-bar="0"]');await p.click('dialog button:has-text("Zu anderen Instrumenten kopieren")');await p.waitForSelector('#tk-von');ok(true,'Menü am Takt öffnet die Auswahl');await p.click('dialog .x');
 // ---- stumm wegen Duett ----

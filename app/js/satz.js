@@ -168,6 +168,24 @@ export function octaveInto(midis, [lo, hi]) {
   for (let o = -5; o <= 5; o++) { let v = Math.abs(o) * 0.1 * midis.length; for (const m of midis) { const x = m + o * 12; v += Math.max(0, lo - x, x - hi); } if (v < c - 1e-9) { c = v; best = o; } }
   return best;
 }
+// Dasselbe beim Kopieren in einen anderen Schlüssel: Die Töne heißen gleich (C bleibt C), sollen aber in den Linien der neuen Zeile stehen.
+// Vom Violin- in den Bassschlüssel geht es immer mindestens eine Oktave tiefer, umgekehrt höher.
+// line: alle Töne der Vorlage im Lied. Nach ihnen richtet sich die Höhe, damit einzeln kopierte Takte zusammenpassen.
+export const LINES = { treble: [64, 77], treble8: [52, 65], alto: [53, 67], bass: [43, 57], bass8: [31, 45], tenor: [50, 64], treble8up: [76, 89] };
+export function octaveClef(midis, [lo, hi], from, to, line = midis) {
+  const F = LINES[from], T = LINES[to];
+  if (!F || !T || from === to) return octaveInto(midis, [lo, hi]);
+  const gap = T[0] - F[0], least = Math.abs(gap) > 16 ? Math.sign(gap) : 0;
+  let best = 0, c = Infinity;
+  for (let o = -5; o <= 5; o++) {
+    if (least && o * least < 1) continue;
+    let v = Math.abs(o) * 0.1;
+    for (const m of midis) v += (Math.max(0, lo - m - o * 12, m + o * 12 - hi) * 5) / midis.length;
+    for (const m of line) v += Math.max(0, T[0] - 4 - m - o * 12, m + o * 12 - T[1] - 4) / line.length;
+    if (v < c - 1e-9) { c = v; best = o; }
+  }
+  return best;
+}
 export function octaveFor(midis, inst) {
   const [lo, hi] = RANGE[inst] || [48, 84], mid = (lo + hi) / 2 + (hi - lo > 26 ? -2 : 0);
   let best = 0, c = Infinity;
