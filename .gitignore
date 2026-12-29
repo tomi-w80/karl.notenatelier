@@ -2,3 +2,9 @@ dist/
 node_modules/
 .env
 tools/training/daten/
+tools/noten/daten/
+tools/noten/fotos/
+tools/noten/fonts/
+tools/noten/*.pt
+tools/noten/*.raw
+__pycache__/

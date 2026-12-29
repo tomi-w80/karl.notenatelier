@@ -6,6 +6,7 @@ const I = {
   undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-4"/>', redo: '<path d="m16 5 4 4-4 4"/><path d="M20 9H10a6 6 0 0 0 0 12h4"/>',
   share: '<path d="M12 15V3M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8"/><circle class="f" cx="12" cy="17" r="1.1"/>',
+  camera: '<path d="M4 8h3.500l1.500-3h6l1.500 3H20a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 20 20H4a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 4 8z"/><circle cx="12" cy="13.500" r="3.800"/>', picture: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle class="f" cx="8.500" cy="9.500" r="1.700"/><path d="m4 18 5.500-5 3.500 3 3-2.500 4.500 4"/>',
   hand: '<path d="M6 3l12 9-5.5 1.2L15.5 19l-2.6 1.2-2.9-5.9L6 18z"/>', note: '<ellipse class="f" cx="8" cy="18" rx="4" ry="3" transform="rotate(-18 8 18)"/><path d="M11.6 17V3.5"/><path d="M16 8h6M19 5v6"/>',
   pen: '<path d="m4 20 1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/><path d="m14.5 6 3.5 3.5"/>', erase: '<path d="m8.5 20-5-5a2 2 0 0 1 0-2.8L12.2 3.5a2 2 0 0 1 2.8 0l5.5 5.5a2 2 0 0 1 0 2.8L12.3 20z"/><path d="m8 8 8 8M8.5 20H21"/>',
   play: '<path class="f" d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', pause: '<path class="f" d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"/>', stop: '<rect class="f" x="5" y="5" width="14" height="14" rx="2"/>',

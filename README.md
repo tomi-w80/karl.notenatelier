@@ -1,6 +1,6 @@
 # Karls Notenatelier
 
-Eigene Musik schreiben, direkt im Browser: Noten mit Stift oder Finger zeichnen oder summen, anhören, speichern und als
+Eigene Musik schreiben, direkt im Browser: Noten mit Stift oder Finger zeichnen oder summen oder ein Notenblatt fotografieren, anhören, speichern und als
 Notenblatt drucken. Ohne Anmeldung, auch offline, am besten auf einem Tablet. 28 Instrumente vom Klavier bis zum
 ganzen Orchester mit Chor, dazu Lautstärken, Bögen, Wiederholungen, Tempowechsel, Liedtext, Mischpult, Bühne mit
 verschiedenen Räumen, Dirigentenmodus und Übemodus. Zu einer Melodie
@@ -51,6 +51,10 @@ Reine ES-Module ohne Pakete. `build.mjs` kopiert `app/` nach `dist/` und trägt 
 | `app/js/ueben.js` | Übemodus: eigene Stimme vorn, langsamer, Stelle in Schleife, Anfangston |
 | `app/js/werkstatt.js`, `app/js/horcher.js`, `app/js/summwerk.js` | Summ-Werkstatt: Mikrofon, Anzeige, Verbessern, Einfügen; Aufnahme (AudioWorklet) und Auswertung (Worker) |
 | `app/js/summen.js` | Tonhöhe, Töne, Tonart, Tempo und Rhythmus aus einer Aufnahme erkennen, dazu Mundschlagzeug. Reine Rechnung, ohne Browser prüfbar |
+| `app/js/foto.js`, `app/js/blattwerk.js` | Noten fotografieren: Bild holen oder einfügen, Ergebnis mit dem Foto vergleichen, ins Lied schreiben; Rechnung im Hintergrund |
+| `app/js/zeilen.js`, `app/js/blatt.js` | im Foto die Notenlinien finden, auch schief, schattig oder gewölbt, und jede Zeile gerade ziehen |
+| `app/js/blattnetz.js`, `app/js/blattgewichte.js` | kleines neuronales Netz, das die Zeichen einer Zeile findet (Gewichte erzeugt mit `tools/noten/`) |
+| `app/js/lesen.js` | aus den Zeichen Musik machen: Schlüssel, Tonart, Taktart, Akkorde, Triolen, volle Takte |
 | `app/js/satz.js` | Tonfolgen in volle Takte schreiben (Haltebögen, Pausen, Triolen) und wieder lesen, Auftakt und Taktart erraten |
 | `app/js/harmonie.js`, `app/js/begleiter.js` | Akkorde zur Melodie, Begleitstile, vierstimmiger Satz; Dialoge dazu |
 | `app/js/probe.js` | Vorschau in Dialogen: kleine Noten mit eigenem Mischpult |
@@ -65,6 +69,7 @@ Reine ES-Module ohne Pakete. `build.mjs` kopiert `app/` nach `dist/` und trägt 
 | `app/sw.js` | Offline-Betrieb, enthält die Liste aller Dateien |
 | `tests/` | `app.mjs` ohne Browser, `browser/` mit echtem Browser, `daten/` ein Lied aus Version 1 samt seinen Tönen |
 | `tools/training/` | Handschrifterkennung neu trainieren |
+| `tools/noten/` | Notenlesen vom Foto neu trainieren |
 | `tools/stimme.py` | Laute für den Gesang (`app/klang/stimme.bin`) neu erzeugen |
 | `tools/sprecher.py` | Laute der klaren Einzelstimmen (`app/klang/sprecher.bin`) neu erzeugen |
 | `tools/saenger.py` | Sängerinnen und Sänger des Chors (`app/klang/saenger-*.bin`) neu erzeugen |
@@ -114,3 +119,16 @@ Der Programmcode steht unter der GPL 3 (siehe [LICENSE](LICENSE)). Für die mitg
 - Handschrifterkennung: selbst trainiert mit dem Datensatz HOMUS (J. Calvo-Zaragoza, J. Oncina, 2014) und, für die
   Lautstärken, mit Handschrift-Schriften von Google Fonts (SIL Open Font License und Apache-Lizenz).
   Im Projekt liegen nur die Gewichte der Netze, nicht die Zeichnungen und Schriften.
+
+## Notenlesen vom Foto neu trainieren
+
+Das Netz lernt aus selbst erfundenen Notenblättern, die Verovio in zwölf freien Notenschriften setzt und die dann schief,
+schattig und unscharf gemacht werden. Braucht Python mit PyTorch, Verovio, CairoSVG, OpenCV und fonttools. Die Notenschriften
+(alle unter der SIL Open Font License) kommen als Unterordner nach `tools/noten/fonts/`. Mit vier Kernen dauert es rund zwei Stunden:
+
+```sh
+cd tools/noten && mkdir -p daten fotos
+for s in 1 2 3 4; do python bau.py $s 1200 & done; wait   # Notenzeilen erzeugen (rund 2 GB in daten/)
+python lern.py netz 55 1 3 0.004                          # 55 Minuten lernen → netz.pt
+python raus.py netz.pt ../../app/js/blattgewichte.js      # Gewichte für die App
+```
