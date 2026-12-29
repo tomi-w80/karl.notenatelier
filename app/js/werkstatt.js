@@ -109,7 +109,7 @@ export function humDialog(x) {
       if (!ctx.horcher) { await ctx.audioWorklet.addModule(new URL('./horcher.js', import.meta.url)); ctx.horcher = true; }
       const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'horcher', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
       src.connect(node); node.connect(ctx.destination);
-      const r = { stream, src, node, ctx, chunks: [], t0: null, pts: [], heads: [], shift: 0, loud: 0, near: [], clicks: [], zero: null, now: () => ctx.currentTime };
+      const r = { stream, src, node, ctx, chunks: [], t0: null, pts: [], heads: [], shift: 0, loud: 0, near: [], clicks: [], taps: [], zero: null, now: () => ctx.currentTime };
       node.port.onmessage = ({ data }) => hear(r, data);
       if (S.beat) { // mitschreiben, was die App selbst spielt: Das wird nachher aus der Aufnahme herausgerechnet
         r.own = []; r.tap = new AudioWorkletNode(ctx, 'horcher', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
@@ -134,7 +134,7 @@ export function humDialog(x) {
       r.since = r.zero ?? ctx.currentTime;
       S.state = 'listen'; d.$('.hum').dataset.s = 'listen';
       say('');
-      ctl.innerHTML = `<button class="hum-go on" type="button" data-a="done">${ui('stop')}<span>Fertig</span></button><div class="btns mid"><button class="btn" type="button" data-a="again">Abbrechen</button></div>`;
+      ctl.innerHTML = `${S.drums ? '' : `<button class="hum-tap" type="button"><b>Bei jedem neuen Ton hier tippen</b><span>Dann schreibt die App genau so viele Noten, wie du tippst. Ohne Tippen geht es auch.</span></button>`}<button class="hum-go on" type="button" data-a="done">${ui('stop')}<span>Fertig</span></button><div class="btns mid"><button class="btn" type="button" data-a="again">Abbrechen</button></div>`;
       tickPaint();
     } catch (e) {
       stream?.getTracks().forEach((t) => t.stop());
@@ -166,7 +166,7 @@ export function humDialog(x) {
     r.t0 ??= t;
     q.t = t;
     r.chunks.push(q);
-    if (r.live) { r.wait.push(q); if (r.free && r.wait.length * q.length > r.ctx.sampleRate * 0.35) { const add = new Float32Array(r.wait.length * q.length); r.wait.forEach((c, i) => add.set(c, i * q.length)); r.wait = []; r.free = false; r.live.postMessage({ add, rate: r.ctx.sampleRate }, [add.buffer]); } }
+    if (r.live) { r.wait.push(q); if (r.free && r.wait.length * q.length > r.ctx.sampleRate * 0.35) { const add = new Float32Array(r.wait.length * q.length); r.wait.forEach((c, i) => add.set(c, i * q.length)); r.wait = []; r.free = false; r.live.postMessage({ add, rate: r.ctx.sampleRate, taps: r.taps.map((t) => t - r.t0) }, [add.buffer]); } }
     const need = Math.ceil(((WIN + 80) * r.ctx.sampleRate) / RATE), tail = new Float32Array(need);
     for (let i = r.chunks.length - 1, at = need; i >= 0 && at > 0; i--) { const z = r.chunks[i], n = Math.min(at, z.length); tail.set(z.subarray(z.length - n), at - n); at -= n; }
     const y = to16k(tail, r.ctx.sampleRate), db = level(y, y.length - 480), time = t + q.length / r.ctx.sampleRate;
@@ -193,6 +193,18 @@ export function humDialog(x) {
     r.deep = r.all < (r.deep ? 60 : LOW);
     if (r.all > 86 || (r.shift && r.all < 82)) r.shift = r.all > 86 ? -12 * Math.ceil((r.all - 84) / 12) : 0; // Pfeifen ist sehr hoch
   }
+  // Mittippen: Jeder Tipp ist ein neuer Ton
+  function tap() {
+    if (!rec || S.state !== 'listen' || S.drums) return;
+    rec.taps.push(rec.ctx.currentTime);
+    const n = rec.taps.filter((t) => t > (rec.zero ?? 0) - 0.3).length, pad = d.$('.hum-tap');
+    pad.querySelector('b').textContent = n === 1 ? '1 Ton' : `${n} Töne`;
+    pad.querySelector('span').textContent = 'Weiter bei jedem neuen Ton tippen.';
+    pad.classList.remove('hit'); void pad.offsetWidth; pad.classList.add('hit');
+  }
+  ctl.addEventListener('pointerdown', (e) => { if (e.target.closest('.hum-tap')) { e.preventDefault(); tap(); } });
+  stage.addEventListener('pointerdown', (e) => { if (S.state === 'listen') { e.preventDefault(); tap(); } });
+  ctl.addEventListener('keydown', (e) => { if (e.target.closest('.hum-tap') && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) tap(); } });
   function showNow() {
     const now = rec.now(), left = rec.left?.();
     if (left > 0) { note.textContent = String(left); say('Gleich geht es los …'); return; }
@@ -222,14 +234,15 @@ export function humDialog(x) {
     // Jedes Stück kommt an seine Zeit, auch wenn zwischendurch eines fehlt
     const at = (c) => Math.max(0, Math.round((c.t - r.t0) * rate)), all = new Float32Array(at(last) + last.length);
     for (const c of r.chunks) all.set(c, at(c));
-    if (r.zero === null) return analyse(all, rate);
+    const taps = r.taps.filter((t) => t > (r.zero ?? 0) - 0.3).map((t) => t - r.t0);
+    if (r.zero === null) return analyse(all, rate, null, { taps });
     const cut = Math.max(0, Math.round((r.zero - r.t0 - 0.12) * rate)); // das Vorzählen gehört nicht dazu
     const own = new Float32Array(all.length);
     for (const c of r.own) { const i = Math.round((c.t - r.t0) * rate); if (i >= 0 && i + c.x.length <= own.length) own.set(c.x, i); }
-    return analyse(all, rate, { bpm: r.bpm, zero: r.zero - r.t0 - cut / rate }, { own, cut });
+    return analyse(all, rate, { bpm: r.bpm, zero: r.zero - r.t0 - cut / rate }, { own, cut, taps: taps.map((t) => t - cut / rate) });
   }
   // ---------- Auswerten ----------
-  function analyse(full, rate, sync = null, { own = null, cut = 0 } = {}) {
+  function analyse(full, rate, sync = null, { own = null, cut = 0, taps = [] } = {}) {
     const pcm = cut ? full.slice(cut) : full;
     S.state = 'think'; d.$('.hum').dataset.s = 'think';
     note.textContent = ''; say('Einen Moment, ich schreibe die Noten …');
@@ -245,12 +258,12 @@ export function humDialog(x) {
       const sets = data.sets || [{ notes: data.hits.map((h) => ({ ...h, e: h.s + 0.1 })) }], level = data.level || 0, { notes } = sets[level];
       if (notes.length < 2) { start(S.drums ? 'Ich habe keine Schläge gehört. Geh näher ans Mikrofon und mach kurze, deutliche Geräusche.' : 'Ich habe keine Melodie gehört. Geh näher ans Mikrofon und summ jeden Ton etwas länger.'); return; }
       const s = x.song(), empty = isEmpty(s);
-      Object.assign(S, { raw: { notes, key: sets[level].key || null, sync, pcm, rate }, sets, level, grid: 'auto', len: 1, move: 0, oct: 0, ts: null, fit: null, ks: null, sel: null, target: null, at: null, empty });
+      Object.assign(S, { raw: { notes, key: sets[level].key || null, sync, pcm, rate }, sets, level, grid: 'auto', len: 1, tapped: !!data.tapped, move: 0, oct: 0, ts: null, fit: null, ks: null, sel: null, target: null, at: null, empty });
       if (S.drums) S.inst = 'drums'; else if (!S.inst || S.inst === 'drums') { const p = M.partOfStaff(s, x.act()); S.inst = p && p.inst !== 'drums' ? p.inst : 'piano'; }
       if (sync) sync.at = findZero(notes, sync.bpm, sync.zero);
       result();
     };
-    worker.postMessage({ x: full, own, cut, rate, drums: S.drums });
+    worker.postMessage({ x: full, own, cut, rate, drums: S.drums, taps });
   }
   // ---------- Ergebnis ----------
   // Aus den erkannten Tönen und allen Einstellungen wird eine Melodie
@@ -327,7 +340,7 @@ export function humDialog(x) {
   function drawRow() {
     const box = d.$('.hum-edit'), n = S.sel === null ? null : B.line.find((l) => l.src === S.sel);
     if (!n) {
-      box.innerHTML = `<p class="note">${S.drums ? 'Falsche Trommel erkannt? Tippe auf den Schlag.' : 'Ein Ton stimmt nicht? Tippe ihn an und schieb ihn an die richtige Stelle.'}</p>${S.sets.length < 2 ? '' : `<div class="btns hum-count"><button class="btn" type="button" aria-label="Weniger Noten" data-a="less"${S.level ? '' : ' disabled'}>${ui('minus')}Weniger</button><output class="hum-n">${B.line.length} Noten</output><button class="btn" type="button" aria-label="Mehr Noten" data-a="more"${S.level < S.sets.length - 1 ? '' : ' disabled'}>${ui('plus')}Mehr</button></div>`}`;
+      box.innerHTML = `<p class="note">${S.drums ? 'Falsche Trommel erkannt? Tippe auf den Schlag.' : S.tapped ? 'So viele Noten, wie du getippt hast. Ein Ton stimmt nicht? Tippe ihn an.' : 'Ein Ton stimmt nicht? Tippe ihn an, dann kannst du ihn verschieben oder wegnehmen.'}</p>${S.drums ? '' : `<div class="btns hum-count"><button class="btn" type="button" aria-label="Weniger Noten" data-a="less"${S.level ? '' : ' disabled'}>${ui('minus')}Weniger</button><output class="hum-n">${B.line.length} Noten</output><button class="btn" type="button" aria-label="Mehr Noten" data-a="more"${S.level < S.sets.length - 1 ? '' : ' disabled'}>${ui('plus')}Mehr</button></div>`}`;
       return;
     }
     box.innerHTML = S.drums ? `<div class="chips">${DRUM.map((m) => `<button type="button" data-drum="${m}" aria-pressed="${n.m[0] === m}">${M.DRUMS.find((q) => q.midi === m).name}</button>`).join('')}<button type="button" data-a="gone">${ui('trash')}Weg damit</button></div>`
