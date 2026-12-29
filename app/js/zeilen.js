@@ -178,6 +178,28 @@ export function findStaves(I, w, h, s0, level) {
   return out;
 }
 
+// Auf welligem Papier reißt eine Zeile manchmal in zwei Stücke. Liegt das nächste genau in der Verlängerung, gehören sie zusammen.
+export function mend(l) {
+  l = [...l];
+  for (let again = true; again;) {
+    again = false;
+    for (const a of l) {
+      const s = a.s(a.x1), b = l.filter((q) => q !== a && q.x0 > a.x1 - s * 4 && q.x0 < a.x1 + s * 14 && q.x1 > a.x1 + s * 3).map((q) => {
+        const lean = (z, x, d) => (z.y(x) - z.y(x - d)) / d, m = (a.x1 + q.x0) / 2, far = Math.abs(a.y(a.x1) + lean(a, a.x1, s * 6) * (m - a.x1) - q.y(q.x0) + lean(q, q.x0 + s * 6, s * 6) * (q.x0 - m));
+        return { q, far: Math.min(far, Math.abs(a.y(a.x1) - q.y(q.x0))) };
+      }).filter((c) => c.far < s * 1.4 && Math.abs(c.q.s(c.q.x0) / s - 1) < 0.2).sort((x, y) => x.far - y.far)[0]?.q;
+      if (!b) continue;
+      const x0 = Math.min(a.x1, b.x0 - 1), x1 = Math.max(b.x0, x0 + 1), mix = (f) => (x) => (x <= x0 ? a[f](x) : x >= x1 ? b[f](x) : a[f](x0) + ((b[f](x1) - a[f](x0)) * (x - x0)) / (x1 - x0));
+      l = l.filter((q) => q !== a && q !== b);
+      l.push({ x0: a.x0, x1: b.x1, y: mix('y'), s: mix('s'), good: Math.min(a.good, b.good) });
+      again = true;
+      break;
+    }
+  }
+  const mid = (z) => z.y((z.x0 + z.x1) / 2);
+  return l.sort((a, b) => mid(a) - mid(b));
+}
+
 // Eine Zeile als gerader Streifen (Papier 0, Tinte 1), dazu wohin jede Spalte im Bild gehört
 export function strip(im, Z, pad = 2) {
   const mid = (Z.x0 + Z.x1) / 2, s = Z.s(mid), half = s / LINE > 1.5 ? 2 : 1, src = half > 1 ? shrink(im, 1 / half) : im, k = 1 / half, xs = [];
@@ -208,6 +230,7 @@ export function findPage(im) {
   let staves = findStaves(I, im.w, im.h, s, level);
   // Andere Größe als gedacht? Mit dem gemessenen Abstand noch einmal
   if (!staves.length) for (const k of [0.5, 2, 0.75, 1.4]) { staves = findStaves(I, im.w, im.h, s * k, level); if (staves.length) break; }
+  staves = mend(staves);
   const L = staves.map((z) => z.x1 - z.x0).sort((x, y) => x - y)[Math.floor(staves.length * 0.7)] || 0;
   staves = staves.filter((z) => z.x1 - z.x0 > L * 0.16);
   return { im, I, staves, s, q, a, f, level };

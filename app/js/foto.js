@@ -8,6 +8,7 @@ import { singOctave } from './satz.js';
 
 const BIG = 2600;
 const TONES = [['piano', 'Klavier'], ['flute', 'Flöte'], ['violin', 'Violine'], ['clarinet', 'Klarinette'], ['trumpet', 'Trompete'], ['sax', 'Saxofon'], ['guitar', 'Gitarre'], ['cello', 'Cello'], ['organ', 'Orgel'], ['soprano', 'Sopran']];
+const LOW = { violin: 'cello', soprano: 'basso' }; // wer die untere Zeile übernimmt
 const WHY = {
   klein: 'Das Bild ist zu klein, die Notenlinien sind kaum zu sehen. Geh mit der Kamera näher heran oder nimm ein größeres Bild.',
   nichts: 'Auf dem Bild finde ich keine Notenzeilen. Leg das Blatt flach hin, mach das Licht an und fotografiere gerade von oben.',
@@ -132,7 +133,7 @@ export function photoDialog(x, files = []) {
   }
   // Die gewählten Instrumente einsetzen. Zwei Zeilen mit Violin- und Bassschlüssel bleiben zusammen, wenn das Instrument das kann.
   function voiced() {
-    const s = structuredClone(R.song), def = M.INSTRUMENTS[S.inst], split = (p) => (p.staves.length === 2 && !def.hands ? p.staves.map((st) => ({ ...M.newPart(st.clef === 'bass' && S.inst === 'violin' ? 'cello' : S.inst, [st.clef]), staves: [st] })) : [{ ...M.newPart(S.inst, p.staves.map((q) => q.clef)), staves: p.staves }]);
+    const s = structuredClone(R.song), def = M.INSTRUMENTS[S.inst], split = (p) => (p.staves.length === 2 && !def.hands ? p.staves.map((st) => ({ ...M.newPart((st.clef === 'bass' && LOW[S.inst]) || S.inst, [st.clef]), staves: [st] })) : [{ ...M.newPart(S.inst, p.staves.map((q) => q.clef)), staves: p.staves }]);
     s.tempo = S.tempo; s.title = S.title || 'Abfotografiert';
     s.parts = s.parts.flatMap(split);
     for (const p of s.parts) for (const st of p.staves) { // zu hoch oder zu tief für das Instrument: um Oktaven rücken

@@ -1,9 +1,41 @@
 // Der ganze Weg vom Foto zum Lied: Zeilen finden, Zeichen lesen, Takte bauen. Reine Rechnung ohne Browser.
-import { HIGH, LINE, findPage, quarter, strip } from './zeilen.js';
+import { HIGH, LINE, MID, findPage, quarter, strip } from './zeilen.js';
 import { run } from './blattnetz.js';
 import { place, symbols } from './lesen.js';
 
-const read = (net, im, Z) => { const T = strip(im, Z), S = symbols(run(net, T.a, HIGH, T.w), net.classes, net.attrs), m = (Z.x0 + Z.x1) / 2; return { S, page: place({ xs: T.xs, x1: Z.x1 }), xs: Float32Array.from(T.xs), x0: Z.x0, x1: Z.x1, y: Z.y(m), y0: Z.y(Z.x0), y1: Z.y(Z.x1), s: Z.s(m), Z }; };
+const read = (net, im, Z) => { const T = strip(im, Z), S = dots(T, symbols(run(net, T.a, HIGH, T.w), net.classes, net.attrs)), m = (Z.x0 + Z.x1) / 2; return { S, page: place({ xs: T.xs, x1: Z.x1 }), xs: Float32Array.from(T.xs), over: lids(T), x0: Z.x0, x1: Z.x1, y: Z.y(m), y0: Z.y(Z.x0), y1: Z.y(Z.x1), s: Z.s(m), Z }; };
+// Wiederholungspunkte: zwei Punkte in den mittleren Zwischenräumen, links oder rechts neben dem Doppelstrich
+function dots({ a, w }, S) {
+  const at = (x, y) => { let m = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) m += a[(y + v) * w + Math.min(w - 1, Math.max(0, x + u))]; return m / 9; };
+  for (const q of S) {
+    if (q.g !== 4 || q.p < 0.3 || q.k === 'auf' || q.k === 'zu' || q.d.doppel < 0.3) continue;
+    const side = (k) => {
+      let best = 0;
+      for (let u = 5; u <= 24; u++) for (let v = -2; v <= 2; v++) {
+        const x = Math.round(q.x) + k * u, on = Math.min(at(x, MID - 6 + v), at(x, MID + 6 + v)), off = Math.max(at(x, MID - 18 + v), at(x, MID + 18 + v)), by = Math.max(at(x + k * 6, MID - 6 + v), at(x + k * 6, MID + 6 + v), Math.min(at(x - k * 6, MID - 6 + v), at(x - k * 6, MID - 18 + v)));
+        best = Math.max(best, on - Math.max(off, by));
+      }
+      return best;
+    };
+    const l = side(-1) > 0.2, r = side(1) > 0.2;
+    if (l || r) q.k = l && r ? 'beide' : l ? 'zu' : 'auf';
+  }
+  return S;
+}
+// Lange waagerechte Linien über der Zeile: die Klammern für das 1. und 2. Mal
+function lids({ a, w }) {
+  const l = [], top = MID - 24 - 14, on = (x, y) => a[y * w + x] > 0.3 && a[y * w + x] > Math.max(a[Math.max(0, y - 4) * w + x], a[(y + 4) * w + x]) + 0.15, used = new Uint8Array(w * HIGH);
+  for (let x = 0; x < w; x += 6) for (let y = 4; y < top; y++) {
+    if (used[y * w + x] || !on(x, y)) continue;
+    let v = y, u = x, miss = 0, n = 0, last = x;
+    for (; u < w && miss < 6; u++) {
+      const t = [v, v - 1, v + 1].find((z) => z > 3 && z < top && on(u, z));
+      if (t === undefined) miss++; else { v = t; miss = 0; n++; last = u; used[v * w + u] = 1; if (v) used[(v - 1) * w + u] = 1; used[(v + 1) * w + u] = 1; }
+    }
+    if (last - x > LINE * 5 && n > (last - x) * 0.85) l.push([x, last]);
+  }
+  return l;
+}
 const worth = (S) => S.reduce((n, s) => n + (s.g === 3 && s.p > 0.5 ? 3 : s.g === 0 && s.p > 0.5 ? 0.3 : s.g === 4 && s.p > 0.5 ? 0.3 : 0), 0);
 
 // ---------- Welche Zeilen klingen zusammen? ----------
@@ -44,7 +76,7 @@ function thread(P, a, b, from, to, room) {
 // Was spricht dafür, dass a und b zusammengehören? ends: der Strich ganz vorn. bars: Taktstriche, die durchgehen. same: Taktstriche, die genau untereinander stehen
 export function clues(P, a, b) {
   const A = a.Z, B = b.Z, s = (a.s + b.s) / 2, gap = b.y - a.y, o = { ends: 0, bars: 0, of: 0, same: 0, gap: gap / s };
-  if (gap > s * 30 || gap < s * 4) return o;
+  if (gap > s * 48 || gap < s * 4) return o; // viele Strophen Liedtext brauchen Platz
   // Zwischen schiefen Zeilen steht auch der Strich schief: senkrecht zur Zeile
   const slope = ((a.y1 - a.y0) / (a.x1 - a.x0 || 1) + (b.y1 - b.y0) / (b.x1 - b.x0 || 1)) / 2, down = (x) => x - slope * (B.y(x) - A.y(x));
   const l = Math.min(a.x0, b.x0), r = Math.max(a.x0, b.x0);
