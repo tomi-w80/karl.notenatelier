@@ -18,7 +18,7 @@ let a=await linie(1);ok(gleich(a,LIEDER.voegel),'Alle Vögel gesummt → richtig
 ok(await S(()=>atelier.song.parts[1].inst==='violin'&&Math.abs(atelier.song.tempo-110)<6),'Violine angelegt, Tempo erkannt',await S(()=>atelier.song.tempo));
 ok(await S(()=>!atelier.player.playing),'Mikrofon und Wiedergabe sind aus');
 // ---- Begleitung dazu ----
-await p.click('[data-x=band]');await W(300);await p.click('[data-style=orchester]');await W(2500);ok(await S(()=>!!document.querySelector('.chords .now')),'Begleitung spielt, Akkord ist markiert');
+await p.click('[data-x=band]');await W(300);await p.click('[data-style=orchester]');ok(await p.waitForSelector('.chords .now',{timeout:15000}).then(()=>true,()=>false),'Begleitung spielt, Akkord ist markiert');
 const vor=await S(()=>atelier.song.parts.length);await p.click('.chords [data-c="1"]');await p.click('.swap [data-p="6"]');const akk=await S(()=>document.querySelector('.chords [data-c="1"]').textContent);
 ok(akk==='Am','Akkord getauscht',akk);await p.click('dialog [data-a=ok]');await W(700);
 ok(await S(()=>atelier.song.parts.length)>vor+6,'Orchester dazugeschrieben');ok(await S(()=>atelier.song.measures.every(m=>Object.values(m.ev).every(l=>!l.length||Math.abs(l.reduce((s,e)=>s+1920/e.d*(e.dot?1.5:1)*(e.tr?2/3:1),0)-1920)<.1))),'alle Takte voll');

@@ -1,13 +1,13 @@
-// Läuft im Tonteil des Browsers und reicht die Mikrofontöne in kleinen Päckchen weiter. Nichts davon verlässt das Gerät.
+// Hört dem Mikrofon zu und reicht die Töne in Stücken weiter, jeweils mit der genauen Zeit des ersten Werts.
+// Liefert das Mikrofon kurz nichts, kommt Stille hinein, damit die Zeit weiterläuft.
 class Horcher extends AudioWorkletProcessor {
-  constructor() { super(); this.buf = new Float32Array(1024); this.n = 0; this.t = 0; }
+  constructor() { super(); this.x = new Float32Array(1024); this.n = 0; this.t = 0; }
   process([input]) {
-    const x = input[0];
-    if (!x) return true;
+    const q = input[0], len = q ? q.length : 128;
     if (!this.n) this.t = currentTime;
-    this.buf.set(x, this.n);
-    this.n += x.length;
-    if (this.n >= this.buf.length) { this.port.postMessage({ x: this.buf, t: this.t }); this.n = 0; }
+    if (q) this.x.set(q, this.n); else this.x.fill(0, this.n, this.n + len);
+    this.n += len;
+    if (this.n >= this.x.length) { this.port.postMessage({ x: this.x.slice(), t: this.t }); this.n = 0; }
     return true;
   }
 }
