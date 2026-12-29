@@ -236,7 +236,7 @@ function quantise(on, beat, grid, hard) {
       states.forEach((s, j) => {
         if (s.k >= k) return;
         const d = (k - s.k) / 480, want = (t - on[i - 1]) / beat, e = (d - want) / (sigR * Math.max(0.55, Math.min(1.6, want ** 0.6)));
-        const mix = (k % 480) % 240 === 120 && (s.k % 480) % 160 === 0 && s.k % 480 ? 2 : 0;
+        const mix = (k % 480) % 240 === 120 && (s.k % 480) % 160 === 0 && s.k % 480 ? 2 : (k % 480) % 160 === 0 && k % 480 && Math.floor(s.k / 480) < Math.floor(k / 480) ? 1.5 : 0; // eine Triole mit nur einem Ton ist fast immer ein Achtel
         if (s.cost + Math.min(9, e * e) + mix < best) { best = s.cost + Math.min(9, e * e) + mix; from = j; }
       });
       if (from >= 0) now.push({ k, cost: best + own, from });
