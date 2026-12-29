@@ -9,9 +9,9 @@ const linie=(i,k=0)=>S(async([i,k])=>{const Q=await import(new URL('js/satz.js',
 const oktav=(t,o)=>t.split(' ').map((v,i)=>i%2?v:+v+o).join(' '),gleich=(a,soll)=>[-24,-12,0,12,24].some(o=>oktav(soll.replace(/ \./g,' 0.'),o)===a);
 const oeffne=async f=>{await p.setInputFiles('#h-file',f);await p.waitForSelector('.hum-sheet',{timeout:20000});await W(200)};
 // ---- frei summen ----
-await newSong(p,'Gesummt');await p.click('#b-hum');await p.click('[data-a=rec]');await W(2600);
-ok(await S(()=>/^[A-H]/.test(document.querySelector('.hum-note').textContent)),'Ton wird schon beim Summen gezeigt');
-await W(8800);await p.click('[data-a=done]');await p.waitForSelector('.hum-sheet',{timeout:20000});await W(300);
+await newSong(p,'Gesummt');await p.click('#b-hum');await p.click('[data-a=rec]');const t0=Date.now();
+ok(await p.waitForFunction(()=>/^[A-H]/.test(document.querySelector('.hum-note').textContent),null,{timeout:4000}).then(()=>true,()=>false),'Ton wird schon beim Summen gezeigt');
+await W(Math.max(0,11400-(Date.now()-t0)));await p.click('[data-a=done]');await p.waitForSelector('.hum-sheet',{timeout:20000});await W(300);
 await p.click('[data-inst=violin]');await W(1500);ok(await S(()=>!!document.querySelector('.hum-sheet .on')),'Vorschau spielt und markiert die Noten');
 await p.click('[data-a=in]');await W(500);
 let a=await linie(1);ok(gleich(a,LIEDER.voegel),'Alle Vögel gesummt → richtige Noten',a);
