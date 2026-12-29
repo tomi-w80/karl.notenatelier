@@ -136,7 +136,7 @@ function chant(ctx, dest, x, when, stop = Infinity) {
   if (stop < start + x.buf.duration) v.fade(stop);
   return v;
 }
-function click(ctx, dest, when, strong) {
+export function click(ctx, dest, when, strong) {
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'triangle'; o.frequency.value = strong ? 1760 : 1175;
   g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(strong ? 0.5 : 0.3, when + 0.002); g.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
@@ -379,6 +379,15 @@ export class Player {
   }
   stop() { this.pause(); this.tick = 0; }
   seek(tick) { this.tick = Math.max(0, Math.min(this.C.total, tick)); if (this.playing) this.play(this.tick); }
+
+  // Zweiter Spieler für Vorschauen, mit demselben Tonausgang
+  async twin() {
+    await this.wake();
+    const p = new Player();
+    p.ctx = this.ctx; p.mix = mixer(this.ctx, true); p.voices.max = this.voices.max;
+    p.leave = () => { p.pause(); p.mix.out.disconnect(); };
+    return p;
+  }
 
   // Einzelnen Ton anspielen (Klaviatur, Noteneingabe)
   async note(part, midi, dur = 0.5) {

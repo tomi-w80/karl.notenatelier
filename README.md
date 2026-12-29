@@ -1,9 +1,10 @@
 # Karls Notenatelier
 
-Eigene Musik schreiben, direkt im Browser: Noten mit Stift oder Finger zeichnen, anhören, speichern und als
+Eigene Musik schreiben, direkt im Browser: Noten mit Stift oder Finger zeichnen oder summen, anhören, speichern und als
 Notenblatt drucken. Ohne Anmeldung, auch offline, am besten auf einem Tablet. 28 Instrumente vom Klavier bis zum
 ganzen Orchester mit Chor, dazu Lautstärken, Bögen, Wiederholungen, Tempowechsel, Liedtext, Mischpult, Bühne mit
-verschiedenen Räumen, Dirigentenmodus und Übemodus. Export als MP3, WAV, MIDI, MusicXML und PDF.
+verschiedenen Räumen, Dirigentenmodus und Übemodus. Zu einer Melodie
+schreibt die App auf Wunsch eine Begleitung oder einen vierstimmigen Satz. Export als MP3, WAV, MIDI, MusicXML und PDF.
 
 Zurzeit online: https://apps.karl-warnecke.de/notenatelier/
 
@@ -48,6 +49,11 @@ Reine ES-Module ohne Pakete. `build.mjs` kopiert `app/` nach `dist/` und trägt 
 | `app/js/raum.js` | Nachhall der Räume, wird im Browser berechnet |
 | `app/js/audio.js` | Mischpult, Wiedergabe, WAV- und MP3-Export |
 | `app/js/ueben.js` | Übemodus: eigene Stimme vorn, langsamer, Stelle in Schleife, Anfangston |
+| `app/js/werkstatt.js`, `app/js/horcher.js`, `app/js/summwerk.js` | Summ-Werkstatt: Mikrofon, Anzeige, Verbessern, Einfügen; Aufnahme (AudioWorklet) und Auswertung (Worker) |
+| `app/js/summen.js` | Tonhöhe, Töne, Tonart, Tempo und Rhythmus aus einer Aufnahme erkennen, dazu Mundschlagzeug. Reine Rechnung, ohne Browser prüfbar |
+| `app/js/satz.js` | Tonfolgen in volle Takte schreiben (Haltebögen, Pausen, Triolen) und wieder lesen, Auftakt und Taktart erraten |
+| `app/js/harmonie.js`, `app/js/begleiter.js` | Akkorde zur Melodie, Begleitstile, vierstimmiger Satz; Dialoge dazu |
+| `app/js/probe.js` | Vorschau in Dialogen: kleine Noten mit eigenem Mischpult |
 | `app/js/pult.js` | Dialoge für Bühne, Chor, Tonhöhe, Tempo und Spieltechnik, der gezeichnete Dirigent |
 | `app/js/mp3.js`, `app/js/mp3werk.js`, `app/js/mp3tab.js` | eigener MP3-Kodierer, Tabellen erzeugt mit `tools/mp3tafeln.py` |
 | `app/js/musicxml.js` | MusicXML-Export |

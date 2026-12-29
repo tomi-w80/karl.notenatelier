@@ -1,7 +1,7 @@
 // MusicXML 4.0: damit lassen sich Lieder in MuseScore, Sibelius, Dorico oder Finale weiterbearbeiten.
-import { CLEFS, DRUMS, ENSEMBLES, INSTRUMENTS, bpmText, capacity, drumAt, evTicks, hasArt, isRest, lineOf, pairs, restsFor, techText, tempoMap, used } from './model.js';
+import { CLEFS, DRUMS, ENSEMBLES, INSTRUMENTS, bpmText, capacity, drumAt, evTicks, hasArt, isRest, lineOf, pairs, restsFor, techText, tempoMap, trios, used } from './model.js';
 
-const DIV = 8, TYPE = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd' }, STEP = 'CDEFGAB';
+const DIV = 24, TYPE = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd' }, STEP = 'CDEFGAB';
 const CLEF = { treble: ['G', 2, 0], bass: ['F', 4, 0], treble8: ['G', 2, -1], bass8: ['F', 4, -1], treble8up: ['G', 2, 1], alto: ['C', 3, 0], tenor: ['C', 4, 0], perc: ['percussion', 0, 0] };
 const ACC = { '-2': 'flat-flat', '-1': 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
@@ -51,20 +51,21 @@ export function songXml(song) {
       }
       p.staves.forEach((st, si) => {
         if (si) out.push(`<backup><duration>${dur(cap)}</duration></backup>`);
-        const list = m.ev[st.id] || [], evs = [...list, ...restsFor(cap - used(list), used(list), m.ts)], M = marks[si], voice = si * 4 + 1;
+        const list = m.ev[st.id] || [], evs = [...list, ...restsFor(cap - used(list), used(list), m.ts)], M = marks[si], voice = si * 4 + 1, T = new Map(list.some((e) => e.tr) ? trios(list).flatMap((g) => [[list[g.a].id, 'start'], [list[g.b - 1].id, 'stop']]) : []);
         if (!list.length) { out.push(`<note><rest measure="yes"/><duration>${dur(cap)}</duration><voice>${voice}</voice>${two ? `<staff>${si + 1}</staff>` : ''}</note>`); return; }
         // Balken: Achtel und kürzer innerhalb eines Schlags
         for (const e of evs) {
           if (e.tq) say(`<words font-style="italic">${esc(techText(e.tq, INSTRUMENTS[p.inst].fam))}</words>`, si + 1, 'above', e.tq === 'pizz' ? '<sound pizzicato="yes"/>' : e.tq === 'norm' ? '<sound pizzicato="no"/>' : '');
           if (e.dyn) say(`<dynamics><${e.dyn}/></dynamics>`, si + 1, 'below', `<sound dynamics="${{ pp: 40, p: 54, mp: 71, mf: 89, f: 106, ff: 124 }[e.dyn]}"/>`);
           if (M.hp.has(e.id)) say(`<wedge type="${M.hp.get(e.id) === '<' ? 'crescendo' : 'diminuendo'}"/>`, si + 1, 'below');
-          const len = `<duration>${dur(evTicks(e))}</duration>`, tail = (n) => `<voice>${voice}</voice><type>${TYPE[e.d]}</type>${e.dot ? '<dot/>' : ''}${n || ''}`, staff = two ? `<staff>${si + 1}</staff>` : '';
-          if (isRest(e)) { out.push(`<note><rest/>${len}${tail()}${staff}${hasArt(e, 'fe') ? '<notations><fermata/></notations>' : ''}</note>`); } else e.n.forEach((n, i) => {
+          const len = `<duration>${dur(evTicks(e))}</duration>`, tail = (n) => `<voice>${voice}</voice><type>${TYPE[e.d]}</type>${e.dot ? '<dot/>' : ''}${n || ''}${e.tr ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : ''}`, trio = T.has(e.id) ? `<tuplet type="${T.get(e.id)}"/>` : '', staff = two ? `<staff>${si + 1}</staff>` : '';
+          if (isRest(e)) { out.push(`<note><rest/>${len}${tail()}${staff}${trio || hasArt(e, 'fe') ? `<notations>${trio}${hasArt(e, 'fe') ? '<fermata/>' : ''}</notations>` : ''}</note>`); } else e.n.forEach((n, i) => {
             const tie = n.t, end = M.tied.has(n), d = st.clef === 'perc' ? drumAt(n.s) : null, oct = Math.floor(n.s / 7) + (st.clef === 'perc' ? 0 : CLEFS[st.clef].shift / 12);
             const no = [];
             if (end) no.push('<tied type="stop"/>');
             if (tie) no.push('<tied type="start"/>');
             if (!i) {
+              if (trio) no.push(trio);
               if (M.slurEnd.has(e.id)) no.push(`<slur type="stop" number="${M.slurEnd.get(e.id)}"/>`);
               if (M.slur.has(e.id)) no.push(`<slur type="start" number="${M.slur.get(e.id)}"/>`);
               const art = [hasArt(e, 'ac') ? '<accent/>' : '', hasArt(e, 'st') ? '<staccato/>' : '', hasArt(e, 'te') ? '<tenuto/>' : ''].join('');

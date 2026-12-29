@@ -3,7 +3,7 @@
 //   ['g', Zeichen, x, y, Größe]  ['l', x1, y1, x2, y2, Stärke]  ['p', [x, y, …]] gefüllte Fläche
 //   ['c', x1, y1, cx1, cy1, cx2, cy2, x2, y2, Dicke] Bogen     ['t', Text, x, y, Größe, Anker, Schrift]
 import G from './glyphs.js';
-import { CLEFS, ENSEMBLES, INSTRUMENTS, allStaves, capacity, drumAt, evTicks, hasArt, isRest, keyAlter, lineOf, newEvent, pairs, playersAt, restsFor, sections, techText, used } from './model.js';
+import { CLEFS, ENSEMBLES, INSTRUMENTS, allStaves, capacity, drumAt, evTicks, hasArt, isRest, keyAlter, lineOf, newEvent, pairs, playersAt, restsFor, sections, techText, trios, used } from './model.js';
 
 const HEAD = 1.18, STEM = 0.12, LINE = 0.11;
 const FLAGS = { 8: 1, 16: 2, 32: 3 };
@@ -37,6 +37,7 @@ function prepare(song, m, st) {
     out.push({ e, ei, t, len: evTicks(e), heads, rest: isRest(e) });
     t += evTicks(e);
   }
+  if (list.some((e) => e.tr)) for (const g of trios(list)) out[g.a].trio = out.slice(g.a, g.b);
   const cap = capacity(m), empty = !list.length;
   if (empty) out.push({ e: newEvent(1, 0), t: 0, len: cap, heads: [], rest: true, ghost: true, bar: true });
   else if (t < cap) for (const r of restsFor(cap - t, t)) { out.push({ e: r, t, len: evTicks(r), heads: [], rest: true, ghost: true }); t += evTicks(r); }
@@ -55,7 +56,7 @@ function beams(evs, m, perc) {
   }
   // Im 4/4- und 2/4-Takt reine Achtel paarweise zu Vierergruppen verbinden
   if (d === 4 && n % 2 === 0) for (let i = 0; i + 1 < groups.length; i++) {
-    const a = groups[i], b = groups[i + 1], pure = (g) => g.l.length === 2 && g.l.every((v) => v.e.d === 8 && !v.e.dot);
+    const a = groups[i], b = groups[i + 1], pure = (g) => g.l.length === 2 && g.l.every((v) => v.e.d === 8 && !v.e.dot && !v.e.tr);
     if (a.k % 2 === 0 && b.k === a.k + 1 && pure(a) && pure(b)) { a.l.push(...b.l); groups.splice(i + 1, 1); }
   }
   for (const v of evs) if (!v.rest) v.up = perc || stemUp(v.heads);
@@ -250,6 +251,16 @@ function rowMarks(row, spans, S) {
   if (!evs.length) return;
   const at0 = spans.index.get(evs[0].e.id), at1 = spans.index.get(evs[evs.length - 1].e.id), x0 = S.measures[0].cx + 0.1, x1 = S.width - 0.3;
   const part = (list) => list.filter(([a, b]) => a <= at1 && b >= at0).map(([a, b]) => ({ a: a >= at0 ? evs[a - at0] : null, b: b <= at1 ? evs[b - at0] : null, id: spans.line[a].e.id, l: evs.slice(Math.max(0, a - at0), Math.min(evs.length, b - at0 + 1)) }));
+  // Triolen: eine 3 am Balken, ohne gemeinsamen Balken mit Klammer
+  for (const v of evs) if (v.trio) {
+    const l = v.trio, real = l.filter((q) => !q.rest), up = real.length ? real.filter((q) => q.up).length * 2 >= real.length : true, dir = up ? -1 : 1, z = l[l.length - 1];
+    const a = v.x - 0.1, b = z.x + wide(z) + 0.1, near = Math.max(...l.map((q) => (up ? -q.t0 : q.t1))), one = real.length === l.length && v.beam && l.every((q) => q.beam === v.beam);
+    const y = up ? Math.min(-0.5, -near - 0.75) : Math.max(4.5, near + 0.75), c = one ? (l[0].sx + z.sx) / 2 : (a + b) / 2, id = v.e.id;
+    out.push({ id, trio: true, c: ['t', '3', c, y + 0.55, 1.75, 'middle', 'it'] });
+    if (!one) for (const [p, q, e] of [[a, c - 0.75, a], [c + 0.75, b, b]]) out.push({ id, trio: true, c: ['l', p, y, q, y, 0.12] }, { id, trio: true, c: ['l', e, y, e, y - dir * 0.6, 0.12] });
+    for (const q of l) if (up) q.t0 = Math.min(q.t0, y - 0.7); else q.t1 = Math.max(q.t1, y + 0.7);
+    if (up) row.y0 = Math.min(row.y0, y - 0.9); else row.y1 = Math.max(row.y1, y + 0.9);
+  }
   // Bindebögen auf der Seite der Notenköpfe
   for (const s of part(spans.slurs)) {
     const real = s.l.filter((v) => !v.rest);
@@ -475,6 +486,7 @@ function build(song, parts, staves, spans, items, q) {
   for (const r of rows) for (const k of r.marks || []) {
     const c = shift(k.c, r.y);
     S.groups.push({ ids: [`~${k.id}`], c: [c] });
+    if (k.trio) continue;
     // Trefffläche zum Antippen und Radieren
     if (c[6] === 'it') S.marks.push({ id: k.id, sid: r.st.id, kind: 'tq', x0: c[2], x1: c[2] + textWidth(c[1], c[4]), y0: c[3] - 1.2, y1: c[3] + 0.3 });
     else if (c[0] === 'g') S.marks.push({ id: k.id, sid: r.st.id, kind: 'dyn', x0: c[2] - 0.3, x1: c[2] + G[c[1]].a + 0.3, y0: c[3] - 1.7, y1: c[3] + 0.7 });
