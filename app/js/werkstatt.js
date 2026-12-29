@@ -146,6 +146,7 @@ export function humDialog(x) {
   function hear(r, { x: q, t }) {
     if (r.over) return;
     r.t0 ??= t;
+    q.t = t;
     r.chunks.push(q);
     const need = Math.ceil(((WIN + 80) * r.ctx.sampleRate) / RATE), tail = new Float32Array(need);
     for (let i = r.chunks.length - 1, at = need; i >= 0 && at > 0; i--) { const z = r.chunks[i], n = Math.min(at, z.length); tail.set(z.subarray(z.length - n), at - n); at -= n; }
@@ -193,10 +194,11 @@ export function humDialog(x) {
     return r;
   }
   function finish() {
-    const r = quit(), n = r.chunks.reduce((s, c) => s + c.length, 0), all = new Float32Array(n);
-    let at = 0;
-    for (const c of r.chunks) { all.set(c, at); at += c.length; }
-    const rate = r.ctx.sampleRate;
+    const r = quit(), rate = r.ctx.sampleRate, last = r.chunks.at(-1);
+    if (!last) { start('Das Mikrofon liefert keinen Ton. Versuch es noch einmal.'); return; }
+    // Jedes Stück kommt an seine Zeit, auch wenn zwischendurch eines fehlt
+    const at = (c) => Math.max(0, Math.round((c.t - r.t0) * rate)), all = new Float32Array(at(last) + last.length);
+    for (const c of r.chunks) all.set(c, at(c));
     if (r.zero === null) return analyse(all, rate);
     const cut = Math.max(0, Math.round((r.zero - r.t0 - 0.12) * rate)); // das Vorzählen gehört nicht dazu
     return analyse(all.slice(cut), rate, { bpm: r.bpm, zero: r.zero - r.t0 - cut / rate });
