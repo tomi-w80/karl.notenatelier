@@ -565,6 +565,27 @@ await test('Summen: richtige Töne trotz schiefer Stimmung, Tempo und Rhythmus s
     assert.deepEqual(R.ev.map((e) => e.t), ref.map((r) => r.b * 480), `${wo} Rhythmus`);
   }
 });
+await test('Summen: Rutschen und Wackeln werden keine eigenen Noten', () => {
+  let soll = 0, dazu = 0, fehlt = 0, falsch = 0;
+  for (const [name, lied] of Object.entries(LIEDER)) for (const art of ['da', 'la']) for (const seed of [3, 4]) {
+    const { x, ref } = summ(lied, { art, seed, bpm: 90 + seed * 4, wild: seed === 3 ? 1 : 1.6 }), T = Summ.track(x), got = Summ.findNotes(T).notes, used = new Set();
+    for (const r of ref) { const i = got.findIndex((g, k) => !used.has(k) && Math.abs(g.s - r.s) < 0.17); if (i < 0) fehlt++; else { used.add(i); if (got[i].midi + 12 !== r.soll) falsch++; } }
+    soll += ref.length; dazu += got.length - used.size;
+    const zahl = [-2, -1, 0, 1, 2].map((fine) => Summ.findNotes(T, { fine }).notes.length);
+    assert.ok(zahl[0] <= zahl[2] && zahl[2] <= zahl[4], `${name}: Weniger/Mehr ${zahl}`);
+  }
+  assert.ok(dazu <= soll * 0.02 && fehlt <= soll * 0.03 && falsch <= soll * 0.05, `von ${soll} Tönen: ${dazu} erfunden, ${fehlt} fehlen, ${falsch} falsch`);
+});
+await test('Summen: Was die App selbst spielt, wird aus der Aufnahme herausgerechnet', () => {
+  const { x, ref } = summ(LIEDER.voegel, { bpm: 98, seed: 7, vorher: 2.6 }), own = new Float32Array(x.length), mic = Float32Array.from(x), echo = [[1500, 1], [1610, -0.4], [2050, 0.3], [2900, -0.15]];
+  for (let b = 0; b * 9796 + 2000 < x.length; b++) for (let i = 0; i < 1300; i++) own[1600 + b * 9796 + i] = 0.4 * Math.sin((6.2832 * (b % 4 ? 1175 : 1760) * i) / 16000) * Math.exp(-i / 180);
+  for (let i = 0; i < own.length; i++) for (const [d, v] of echo) if (i + d < mic.length) mic[i + d] += own[i] * v;
+  const zahl = (y) => Summ.findNotes(Summ.track(y)).notes.filter((n) => n.s > 2.3).length;
+  assert.ok(zahl(mic) > ref.length, `ohne Abziehen stört das Metronom: ${zahl(mic)}`);
+  assert.equal(zahl(Summ.removeOwn(mic, own)), ref.length);
+  assert.equal(zahl(Summ.removeOwn(x, own)), ref.length, 'mit Kopfhörern ändert sich nichts');
+  assert.equal(Summ.removeOwn(x, new Float32Array(x.length)), x);
+});
 await test('Summen mit Takt: Verzögerung des Geräts wird ausgeglichen', () => {
   for (const spaet of [0, 0.09, 0.16]) {
     const { x, ref } = summ(LIEDER.freude, { bpm: 100, vorher: 0.3 + spaet, seed: 9, fest: true }), n = Summ.findNotes(Summ.track(x)).notes, R = Summ.fitRhythm(n, { tempo: 100, zero: Summ.findZero(n, 100, 0.3) });

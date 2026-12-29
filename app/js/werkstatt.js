@@ -86,7 +86,7 @@ export function humDialog(x) {
     const s = x.song(), empty = isEmpty(s), bars = s.measures.map((_, i) => `<option value="${i}"${i === S.from ? ' selected' : ''}>Takt ${i + 1}</option>`).join('');
     ctl.innerHTML = `<div class="hum-row"><div class="chips" data-set="drums"><button type="button" data-v="" aria-pressed="${!S.drums}">Melodie</button><button type="button" data-v="1" aria-pressed="${S.drums}">Schlagzeug mit dem Mund</button></div>
       <div class="chips" data-set="beat"><button type="button" data-v="" aria-pressed="${!S.beat}">Einfach drauflos</button><button type="button" data-v="1" aria-pressed="${S.beat}">Mit Takt</button></div></div>
-      ${S.beat ? `<div class="cols"><label class="field">Ab<select id="h-from">${bars}</select></label><label class="field">Dabei höre ich<select id="h-hear"><option value="vor"${S.hear === 'vor' ? ' selected' : ''}>nur das Vorzählen</option><option value="klick"${S.hear === 'klick' ? ' selected' : ''}>das Metronom</option>${empty ? '' : `<option value="lied"${S.hear === 'lied' ? ' selected' : ''}>mein Lied</option>`}</select></label></div><p class="note">${S.hear === 'vor' ? 'Ein Takt wird vorgezählt, dann ist es still.' : 'Setz dafür Kopfhörer auf, sonst hört das Mikrofon mit.'} Tempo: ${Math.round(M.tempoMap(s)[S.from]?.[0] || s.tempo)}.</p>` : `<p class="note">Die App findet dein Tempo selbst. ${S.drums ? '' : 'Bei gleichen Tönen hintereinander kurz absetzen, am besten mit „da“.'}</p>`}
+      ${S.beat ? `<div class="cols"><label class="field">Ab<select id="h-from">${bars}</select></label><label class="field">Dabei höre ich<select id="h-hear"><option value="vor"${S.hear === 'vor' ? ' selected' : ''}>nur das Vorzählen</option><option value="klick"${S.hear === 'klick' ? ' selected' : ''}>das Metronom</option>${empty ? '' : `<option value="lied"${S.hear === 'lied' ? ' selected' : ''}>mein Lied</option>`}</select></label></div><p class="note">${S.hear === 'vor' ? 'Ein Takt wird vorgezählt, dann ist es still.' : 'Am besten mit Kopfhörern. Ohne rechnet die App ihren eigenen Klang aus der Aufnahme heraus.'} Tempo: ${Math.round(M.tempoMap(s)[S.from]?.[0] || s.tempo)}.</p>` : `<p class="note">Die App findet dein Tempo selbst. ${S.drums ? '' : 'Bei gleichen Tönen hintereinander kurz absetzen, am besten mit „da“.'}</p>`}
       <button class="hum-go" type="button" data-a="rec">${ui('hum')}<span>Aufnehmen</span></button>
       <div class="btns mid"><button class="btn" type="button" data-a="file">${ui('file')}Aufnahme als Datei öffnen</button><input type="file" id="h-file" accept="audio/*,.m4a,.mp3,.wav" hidden></div>
       <p class="note mid">Deine Stimme bleibt auf diesem Gerät. Sie wird nicht gespeichert und nicht verschickt.</p>`;
@@ -110,6 +110,11 @@ export function humDialog(x) {
       src.connect(node); node.connect(ctx.destination);
       const r = { stream, src, node, ctx, chunks: [], t0: null, pts: [], heads: [], shift: 0, loud: 0, near: [], clicks: [], zero: null, now: () => ctx.currentTime };
       node.port.onmessage = ({ data }) => hear(r, data);
+      if (S.beat) { // mitschreiben, was die App selbst spielt: Das wird nachher aus der Aufnahme herausgerechnet
+        r.own = []; r.tap = new AudioWorkletNode(ctx, 'horcher', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+        r.tap.port.onmessage = ({ data }) => { if (!r.over) r.own.push(data); };
+        P.mix.end.connect(r.tap); r.tap.connect(ctx.destination);
+      }
       stream.getAudioTracks()[0].onended = () => { if (rec === r) finish(); };
       if (S.beat) await countIn(r);
       rec = r;
@@ -188,6 +193,7 @@ export function humDialog(x) {
     r.over = true;
     r.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
     r.src.disconnect(); r.node.disconnect();
+    if (r.tap) { x.player.mix.end.disconnect(r.tap); r.tap.disconnect(); }
     r.clicks.forEach((c) => c.kill());
     x.player.pause();
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* nur iOS */ }
@@ -201,10 +207,13 @@ export function humDialog(x) {
     for (const c of r.chunks) all.set(c, at(c));
     if (r.zero === null) return analyse(all, rate);
     const cut = Math.max(0, Math.round((r.zero - r.t0 - 0.12) * rate)); // das Vorzählen gehört nicht dazu
-    return analyse(all.slice(cut), rate, { bpm: r.bpm, zero: r.zero - r.t0 - cut / rate });
+    const own = new Float32Array(all.length);
+    for (const c of r.own) { const i = Math.round((c.t - r.t0) * rate); if (i >= 0 && i + c.x.length <= own.length) own.set(c.x, i); }
+    return analyse(all, rate, { bpm: r.bpm, zero: r.zero - r.t0 - cut / rate }, { own, cut });
   }
   // ---------- Auswerten ----------
-  function analyse(pcm, rate, sync = null) {
+  function analyse(full, rate, sync = null, { own = null, cut = 0 } = {}) {
+    const pcm = cut ? full.slice(cut) : full;
     S.state = 'think'; d.$('.hum').dataset.s = 'think';
     note.textContent = ''; say('Einen Moment, ich schreibe die Noten …');
     ctl.innerHTML = '';
@@ -216,22 +225,26 @@ export function humDialog(x) {
     worker.onmessage = ({ data }) => {
       worker.terminate(); worker = null;
       if (!d.el.open) return;
-      const notes = data.hits ? data.hits.map((h) => ({ ...h, e: h.s + 0.1 })) : data.notes;
+      const sets = data.sets || [{ notes: data.hits.map((h) => ({ ...h, e: h.s + 0.1 })) }], level = data.level || 0, { notes } = sets[level];
       if (notes.length < 2) { start(S.drums ? 'Ich habe keine Schläge gehört. Geh näher ans Mikrofon und mach kurze, deutliche Geräusche.' : 'Ich habe keine Melodie gehört. Geh näher ans Mikrofon und summ jeden Ton etwas länger.'); return; }
       const s = x.song(), empty = isEmpty(s);
-      Object.assign(S, { raw: { notes, key: data.key || null, sync, pcm, rate }, grid: 'auto', len: 1, move: 0, oct: 0, ts: null, fit: true, sel: null, target: null, at: null, empty });
+      Object.assign(S, { raw: { notes, key: sets[level].key || null, sync, pcm, rate }, sets, level, grid: 'auto', len: 1, move: 0, oct: 0, ts: null, fit: true, sel: null, target: null, at: null, empty });
       if (S.drums) S.inst = 'drums'; else if (!S.inst || S.inst === 'drums') { const p = M.partOfStaff(s, x.act()); S.inst = p && p.inst !== 'drums' ? p.inst : 'piano'; }
       if (sync) sync.at = findZero(notes, sync.bpm, sync.zero);
       result();
     };
-    worker.postMessage({ x: pcm, rate, drums: S.drums });
+    worker.postMessage({ x: full, own, cut, rate, drums: S.drums });
   }
   // ---------- Ergebnis ----------
   // Aus den erkannten Tönen und allen Einstellungen wird eine Melodie
   function build() {
-    const s = x.song(), { raw } = S, notes = raw.notes.filter((n) => !n.gone), here = s.measures[Math.min(S.at ?? 0, s.measures.length - 1)];
+    const s = x.song(), { raw } = S, notes = [], here = s.measures[Math.min(S.at ?? 0, s.measures.length - 1)];
+    raw.notes.forEach((n, i) => { // Weggenommen? Dann klingt der Ton davor einfach weiter.
+      const was = notes[notes.length - 1];
+      if (!n.gone) notes.push({ ...n, i }); else if (was && !S.drums && n.s - was.e < 0.12) was.e = n.e;
+    });
     const R = fitRhythm(notes, raw.sync ? { tempo: raw.sync.bpm, zero: raw.sync.at, grid: S.grid } : { grid: S.grid, near: s.tempo });
-    const ev = R.ev.map((e) => ({ t: e.t * S.len, dur: e.dur * S.len, midi: e.midi, i: raw.notes.indexOf(notes[e.i]) }));
+    const ev = R.ev.map((e) => ({ t: e.t * S.len, dur: e.dur * S.len, midi: e.midi, i: notes[e.i].i }));
     const ts = S.empty ? S.ts || (raw.sync ? s.measures[0].ts : S.drums ? [4, 4] : guessTime(ev)) : here.ts, cap = (1920 * ts[0]) / ts[1], step = ts[1] === 8 ? 240 : 480;
     const auto = raw.sync || !ev.length ? 0 : S.drums ? 0 : findShift(ev, ts, 480).s, shift = (((auto + S.move * step) % cap) + cap) % cap;
     let ks = here.ks, trans = 0;
@@ -283,7 +296,10 @@ export function humDialog(x) {
   // Einen Ton verbessern
   function drawRow() {
     const box = d.$('.hum-edit'), n = S.sel === null ? null : B.line.find((l) => l.src === S.sel);
-    if (!n) { box.innerHTML = `<p class="note">${S.drums ? 'Falsche Trommel erkannt? Tippe auf den Schlag.' : 'Ein Ton stimmt nicht? Tippe ihn an und schieb ihn an die richtige Stelle.'}</p>`; return; }
+    if (!n) {
+      box.innerHTML = `<p class="note">${S.drums ? 'Falsche Trommel erkannt? Tippe auf den Schlag.' : 'Ein Ton stimmt nicht? Tippe ihn an und schieb ihn an die richtige Stelle.'}</p>${S.sets.length < 2 ? '' : `<div class="btns hum-count"><button class="btn" type="button" aria-label="Weniger Noten" data-a="less"${S.level ? '' : ' disabled'}>${ui('minus')}Weniger</button><output class="hum-n">${B.line.length} Noten</output><button class="btn" type="button" aria-label="Mehr Noten" data-a="more"${S.level < S.sets.length - 1 ? '' : ' disabled'}>${ui('plus')}Mehr</button></div>`}`;
+      return;
+    }
     box.innerHTML = S.drums ? `<div class="chips">${DRUM.map((m) => `<button type="button" data-drum="${m}" aria-pressed="${n.m[0] === m}">${M.DRUMS.find((q) => q.midi === m).name}</button>`).join('')}<button type="button" data-a="gone">${ui('trash')}Weg damit</button></div>`
       : `<div class="btns"><output>${M.noteName(M.midiToNote(n.m[0], 'treble', B.ks), 'treble')}</output><button class="btn" type="button" data-a="down">${ui('down')}Tiefer</button><button class="btn" type="button" data-a="up">${ui('up')}Höher</button><button class="btn" type="button" data-a="gone">${ui('trash')}Weg damit</button></div>`;
   }
@@ -387,6 +403,11 @@ export function humDialog(x) {
       case 'play': if (view.playing) view.stop(); else { S.tape?.stop(); view.play().catch(x.soundFail); } break;
       case 'mine': mine(); break;
       case 'up': case 'down': S.raw.notes[S.sel].midi += a === 'up' ? 1 : -1; fresh(); hearSel(); break;
+      case 'less': case 'more': { // Wie deutlich muss ein neuer Ton sein?
+        S.level += a === 'more' ? 1 : -1; S.raw.notes = S.sets[S.level].notes; S.raw.key = S.sets[S.level].key; S.sel = null; S.move = 0; S.other = false; fresh(was);
+        (ctl.querySelector(`[data-a=${a}]:not(:disabled)`) || ctl.querySelector(`[data-a=${a === 'more' ? 'less' : 'more'}]`))?.focus();
+        break;
+      }
       case 'gone': S.raw.notes[S.sel].gone = true; S.sel = null; fresh(); break;
       case 'longer': case 'shorter': S.len = Math.max(0.5, Math.min(4, S.len * (a === 'longer' ? 2 : 0.5))); S.move = 0; fresh(was); break;
       case 'left': case 'right': S.move += a === 'right' ? 1 : -1; fresh(was); break;

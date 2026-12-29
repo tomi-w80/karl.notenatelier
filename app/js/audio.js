@@ -77,6 +77,7 @@ export function mixer(ctx, live = false) {
   };
   const read = new Float32Array(1024), level = (an) => { an.getFloatTimeDomainData(read); let e = 0, n = an.fftSize; for (let i = 0; i < n; i++) e = Math.max(e, Math.abs(read[i])); return e; };
   return {
+    end: clip,
     ctx, out,
     set(song, now = false, C = null) {
       const solo = song.parts.some((p) => p.solo), hall = song.wet ?? 0.5;
