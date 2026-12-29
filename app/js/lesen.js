@@ -205,10 +205,23 @@ function together(rows, cap, open, wide) {
 // Stelle im Streifen → Stelle im Bild
 export const place = (q) => (x) => { const n = q.xs.length; return x === Infinity ? q.x1 : x <= 0 ? q.xs[0] : x >= n - 1 ? q.xs[n - 1] : q.xs[x | 0] + (q.xs[(x | 0) + 1] - q.xs[x | 0]) * (x % 1); };
 export function toSong(systems, { title = 'Abfotografiert' } = {}) {
-  const many = systems.map((s) => s.length).sort((a, b) => a - b)[systems.length >> 1] || 1, sys = systems.map((s, i) => Object.assign(s.map((q) => ({ ...q, page: place(q) })), { i })).filter((s) => s.length === many);
-  const clefs = Array.from({ length: many }, (_, i) => { const n = {}; for (const s of sys) for (const c of s[i].S) if (c.g === 3 && c.x < 9 * LINE) n[c.k] = (n[c.k] || 0) + c.p; return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || (many > 1 && i === many - 1 ? 'F' : 'G'); });
+  const count = {}; for (const s of systems) count[s.length] = (count[s.length] || 0) + 1;
+  const many = Math.max(1, ...Object.keys(count).map(Number).filter((k) => count[k] * 4 >= systems.length)), wide = Math.max(...systems.flat().map((q) => q.x1 - q.x0));
+  const slim = (s) => { // eine Zeile zu viel? Kurze Bruchstücke sind meist keine
+    const extra = s.length - many, bits = s.filter((q) => q.x1 - q.x0 < Math.min(wide, Math.max(...s.map((z) => z.x1 - z.x0))) * 0.7);
+    return extra > 0 && bits.length === extra ? s.filter((q) => !bits.includes(q)) : s;
+  };
+  const sys = systems.map((s, i) => Object.assign(slim([...s]).map((q) => ({ ...q, page: place(q) })), { i })).filter((s) => s.length <= many);
+  const clefs = Array.from({ length: many }, (_, i) => { const n = {}; for (const s of sys) if (s.length === many) for (const c of s[i].S) if (c.g === 3 && c.x < 9 * LINE) n[c.k] = (n[c.k] || 0) + c.p; return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || (many > 1 && i === many - 1 ? 'F' : 'G'); });
+  // Fehlen in einem System Zeilen (sie schweigen dort), sagt der Schlüssel, welche da sind. Im Zweifel die unteren
+  for (const s of sys) {
+    const K = s.map((q) => q.S.filter((c) => c.g === 3 && c.x < 9 * LINE).sort((a, b) => b.p - a.p)[0]?.k);
+    let best = null;
+    const pick = (l, k, c) => { if (l.length === s.length) { if (!best || c <= best.c) best = { l, c }; return; } for (let i = k; i <= many - (s.length - l.length); i++) pick([...l, i], i + 1, c + (K[l.length] && K[l.length] !== clefs[i] ? 1 : 0)); };
+    pick([], 0, 0); s.slot = best.l;
+  }
   const R = sys.map((s) => s.map((z, i) => {
-    const r = readStaff(z.S, clefs[i]);
+    const r = readStaff(z.S, clefs[s.slot[i]]);
     if (r.sure > 0.5 || r.begin.length < 2) return r;
     // Schlüssel kaum zu sehen: Dann verrät ihn die Lage der Vorzeichen
     const other = readStaff(z.S.filter((q) => q.g !== 3 || q.x > 9 * LINE), r.clef === 'F' ? 'G' : 'F');
@@ -231,7 +244,7 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
     // Taktstriche: Was in den meisten Zeilen an derselben Stelle steht
     const marks = [];
     r.forEach((z, i) => z.bars.forEach((b) => { const X = sys[si][i].page(b.x), m = marks.find((q) => Math.abs(q.X - X) < sys[si][i].s * 1.2 && !q.by.has(i)); if (m) { m.by.add(i); m.k.push(b.k); m.p += b.p; } else marks.push({ X, by: new Set([i]), k: [b.k], p: b.p }); }));
-    let bars = marks.filter((m) => (many === 1 ? m.p > 0.4 : m.by.size * 2 > many || (m.by.size * 2 === many && m.p / m.by.size > 0.6))).sort((a, b) => a.X - b.X);
+    let bars = marks.filter((m) => (r.length === 1 ? m.p > 0.4 : m.by.size * 2 > r.length || (m.by.size * 2 === r.length && m.p / m.by.size > 0.6))).sort((a, b) => a.X - b.X);
     const lefts = r.map((z, i) => sys[si][i].page(z.start)), left = Math.min(...lefts), right = Math.max(...sys[si].map((z) => z.page(Infinity)));
     // Kommt ein „:“ am Zeilenanfang vor, ist das kein eigener Takt
     const lead = bars.filter((b) => b.X <= left + sys[si][0].s * 0.5), rs0 = r.some((z) => z.bars.some((b) => b.k === 'auf' && b.x < z.start + 1.5 * LINE)) || lead.some((b) => b.k.includes('auf'));
@@ -241,10 +254,11 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
     for (let e = 0; e + 1 < edges.length; e++) {
       const a = edges[e], b = edges[e + 1], rows = r.map((z, i) => { const P = sys[si][i].page, inn = (q) => P(q.x) > a.X && P(q.x) <= b.X; return { notes: z.notes.filter(inn).map((n) => ({ ...n, X: P(n.x) })), rests: z.rests.filter(inn).map((n) => ({ ...n, X: P(n.x) })), tris: z.tris.filter(inn), digits: z.digits.filter((t) => P(t.x) <= b.X && (e === 0 || P(t.x) > a.X)), times: z.times.filter((t) => P(t.x) > a.X && P(t.x) <= b.X || (e === 0 && P(t.x) <= a.X)), keys: z.keys.filter((k) => Math.abs(P(k.x) - a.X) < sys[si][i].s * 1.2) }; });
       const T = rows.flatMap((q) => q.times).sort((x, y) => y.p - x.p)[0], K = rows.flatMap((q) => q.keys), thin = b.X - a.X < sys[si][0].s * 6, some = rows.some((q) => q.notes.some((n) => !thin || n.p > 0.5) || q.rests.some((n) => !thin || n.p > 0.6));
-      if (K.length * 2 >= many && some) key = vote(K.map((k) => k.ks));
+      if (K.length * 2 >= r.length && some) key = vote(K.map((k) => k.ks));
       if (T && (some || e + 2 === edges.length)) ts = T;
       if (!some) { if (b.X - a.X < sys[si][0].s * 5 || !e && b.X - left < sys[si][0].s * (Math.max(...r.map((z) => z.start)) / LINE + 4) || !edges[e + 2] && e) { if (raw.length && b.k.includes('zu')) raw[raw.length - 1].re = 1; if (b.k.includes('auf')) b.k = ['auf']; continue; } }
-      raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu') });
+      const full = Array.from({ length: many }, (_, k) => rows[sys[si].slot.indexOf(k)] || { notes: [], rests: [], tris: [], digits: [], times: [], keys: [] });
+      raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows: full, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu') });
     }
   });
   if (!raw.length) return null;
@@ -266,9 +280,10 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
     if (!i && !seen.length) guessed = true;
     i = j;
   }
-  const names = clefs.map((c) => CLEF[c].clef), hands = many === 2 && names[1] === 'bass';
+  // Violin- und Bassschlüssel unter einer Klammer sind zwei Hände am Klavier, darüber steht vielleicht noch eine Melodie
+  const names = clefs.map((c) => CLEF[c].clef), hands = many === 2 ? names[1] === 'bass' : many === 3 && names[0] === 'treble' && names[1] === 'treble' && names[2] === 'bass';
   const song = newSong(title, { insts: ['piano'], bars: 1 });
-  song.parts = hands ? [newPart('piano', ['treble', 'bass'])] : names.map((c) => newPart('piano', [c]));
+  song.parts = [...(hands ? names.slice(0, -2) : names).map((c) => newPart('piano', [c])), ...(hands ? [newPart('piano', names.slice(-2))] : [])];
   const staves = song.parts.flatMap((p) => p.staves), notesBad = [];
   song.measures = raw.map((m, mi) => {
     const M = newMeasure(m.ts, m.ks), cap = (1920 * m.ts[0]) / m.ts[1], open = mi === 0 || raw[mi - 1].re || m.re || mi === raw.length - 1, got = together(m.rows, cap, open, sys[m.sys][0].s);

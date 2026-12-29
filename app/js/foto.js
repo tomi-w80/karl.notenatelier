@@ -16,7 +16,7 @@ const WHY = {
 };
 
 export function photoDialog(x, files = []) {
-  const S = { pages: [], inst: 'piano', target: 'neu', at: 0 };
+  const S = { pages: [], inst: 'piano', target: 'neu', at: 0, join: 0 }; // join: so viele Zeilen klingen zusammen, 0 = wie erkannt
   const d = x.dialog('Noten fotografieren', `<div class="foto"><div class="foto-stage"><canvas></canvas><p class="hum-say" role="status"></p></div><div class="foto-ctl"></div>
     <input type="file" id="f-cam" accept="image/*" capture="environment" hidden><input type="file" id="f-pic" accept="image/*" multiple hidden></div>`, { cls: 'wide', onclose: () => { alive = false; cancelAnimationFrame(raf); worker?.terminate(); view?.close(); removeEventListener('paste', onPaste, true); x.done(); } });
   const root = d.$('.foto'), stage = d.$('.foto-stage'), cv = d.$('canvas'), ctl = d.$('.foto-ctl'), say = (t) => { d.$('.hum-say').textContent = t; };
@@ -123,7 +123,8 @@ export function photoDialog(x, files = []) {
   // ---------- 2. Ergebnis ----------
   let R = null;
   function build() {
-    const all = S.pages.flatMap((p, i) => p.systems.map((s) => Object.assign([...s], { pg: i })));
+    const cut = (l) => { const o = []; for (let i = 0; i < l.length; i += S.join) o.push(l.slice(i, i + S.join)); return o; };
+    const all = S.pages.flatMap((p, i) => (S.join ? cut(p.systems.flat()) : p.systems).map((s) => Object.assign([...s], { pg: i })));
     R = toSong(all, { title: S.title || 'Abfotografiert' });
     if (!R || !R.notes) return false;
     R.all = all;
@@ -131,10 +132,9 @@ export function photoDialog(x, files = []) {
   }
   // Die gewählten Instrumente einsetzen. Zwei Zeilen mit Violin- und Bassschlüssel bleiben zusammen, wenn das Instrument das kann.
   function voiced() {
-    const s = structuredClone(R.song), def = M.INSTRUMENTS[S.inst], hands = s.parts[0].staves.length === 2;
+    const s = structuredClone(R.song), def = M.INSTRUMENTS[S.inst], split = (p) => (p.staves.length === 2 && !def.hands ? p.staves.map((st) => ({ ...M.newPart(st.clef === 'bass' && S.inst === 'violin' ? 'cello' : S.inst, [st.clef]), staves: [st] })) : [{ ...M.newPart(S.inst, p.staves.map((q) => q.clef)), staves: p.staves }]);
     s.tempo = S.tempo; s.title = S.title || 'Abfotografiert';
-    if (hands && !def.hands) s.parts = s.parts[0].staves.map((st) => ({ ...M.newPart(st.clef === 'bass' && S.inst === 'violin' ? 'cello' : S.inst, [st.clef]), staves: [st] }));
-    else s.parts = s.parts.map((p) => ({ ...M.newPart(S.inst, p.staves.map((q) => q.clef)), staves: p.staves }));
+    s.parts = s.parts.flatMap(split);
     for (const p of s.parts) for (const st of p.staves) { // zu hoch oder zu tief für das Instrument: um Oktaven rücken
       const l = s.measures.flatMap((m) => m.ev[st.id] || []).flatMap((e) => e.n), o = l.length ? singOctave(l.map((n) => M.noteMidi(n, st.clef)), p.inst) / 12 : 0;
       if (o) l.forEach((n) => { n.s += o * 7; });
@@ -147,13 +147,16 @@ export function photoDialog(x, files = []) {
     root.dataset.s = 'result';
     S.tempo ||= 100;
     if (S.bar === undefined || S.bar >= R.song.measures.length) S.bar = R.bad[0] ?? 0;
-    const n = R.song.measures.length, bad = R.bad;
+    const n = R.song.measures.length, bad = R.bad, rows = Math.max(...S.pages.map((p) => p.systems.flat().length)), as = (k) => (k === 1 ? 'Jede Zeile einzeln' : `Immer ${k} Zeilen`);
+    if (!S.join) { S.auto = R.staves; S.even = R.all.every((s) => s.length === R.staves); }
     say('');
     ctl.innerHTML = `<div class="foto-sheet hum-sheet"></div>
       <div class="btns"><button class="btn go" type="button" data-a="play">${ui('play')}Anhören</button><button class="btn" type="button" data-a="more">${ui('plus')}Nächste Seite</button><button class="btn" type="button" data-a="again">${ui('undo')}Neues Foto</button></div>
       <p class="foto-sum"><b>${R.notes} Töne in ${n} ${n === 1 ? 'Takt' : 'Takten'}.</b> ${bad.length ? `Bei ${bad.length === 1 ? 'einem Takt' : `${bad.length} Takten`} bin ich unsicher. Vergleiche sie oben mit dem Foto:` : 'Alle Takte gehen genau auf. Tippe auf einen Takt, dann siehst du oben das Foto dazu.'}</p>
       ${bad.length ? `<div class="chips foto-bad">${bad.slice(0, 60).map((i) => `<button type="button" data-bar="${i}" aria-pressed="${i === S.bar}">Takt ${i + 1}</button>`).join('')}</div>` : ''}
       ${R.guessed ? `<p class="note">Auf dem Bild steht keine Taktart. Ich nehme ${R.song.measures[0].ts.join('/')}, das passt am besten.</p>` : ''}${R.left ? `<p class="note">${R.left} ${R.left === 1 ? 'Notensystem hat' : 'Notensysteme haben'} eine andere Zahl von Zeilen und ${R.left === 1 ? 'fehlt' : 'fehlen'} darum hier.</p>` : ''}
+      ${rows > 1 ? `<h3>Was klingt zusammen?</h3><div class="chips foto-join">${[0, 1, 2, 3, 4].filter((k) => k <= rows).map((k) => `<button type="button" data-join="${k}" aria-pressed="${k === S.join}">${k ? as(k) : `Wie erkannt: ${S.auto === 1 ? 'jede einzeln' : `${S.even ? 'immer' : 'meist'} ${S.auto}`}`}</button>`).join('')}</div>
+      <p class="note">${R.staves === 1 ? 'Jede Notenzeile wird nach der anderen gespielt. Steht vorn eine Klammer um mehrere Zeilen, wähle hier, wie viele es sind.' : `Immer ${R.staves} Zeilen klingen gleichzeitig${R.song.parts.at(-1).staves.length < 2 ? '.' : R.staves === 2 ? ': oben die rechte Hand, unten die linke.' : ': oben die Melodie, darunter die rechte und die linke Hand.'}`}</p>` : ''}
       <h3>Instrument</h3><div class="hum-who">${TONES.map(([k, t]) => `<button type="button" data-inst="${k}" aria-pressed="${k === S.inst}">${instIcon(k)}${t}</button>`).join('')}</div>
       <div class="cols"><label class="field">Tempo<input id="f-bpm" type="number" inputmode="numeric" min="20" max="300" value="${S.tempo}"></label><label class="field">Wohin damit?<select id="f-to"><option value="neu">Neues Lied</option><option value="hier">Ans Ende von „${esc(x.song().title)}“</option></select></label><label class="field" id="f-tl">Titel<input id="f-title" maxlength="80" autocomplete="off" placeholder="Abfotografiert" value="${esc(S.title || '')}"></label></div>
       <p class="note">Liedtext, Lautstärke und Fingersätze liest die App nicht mit. Falsche Noten kannst du danach im Lied wie immer ändern.</p>
@@ -227,6 +230,7 @@ export function photoDialog(x, files = []) {
       return;
     }
     if (b.dataset.bar) { look(+b.dataset.bar, true); return; }
+    if (b.dataset.join) { S.join = +b.dataset.join; S.bar = undefined; const top = d.el.scrollTop; view.stop(); result(); d.el.scrollTop = top; ctl.querySelector(`[data-join="${S.join}"]`)?.focus({ preventScroll: true }); return; }
     if (b.dataset.inst) { S.inst = b.dataset.inst; ctl.querySelectorAll('[data-inst]').forEach((q) => q.setAttribute('aria-pressed', String(q === b))); const was = view.playing; view.stop(); draw(); look(S.bar); if (was) view.play(S.bar).catch(x.soundFail); return; }
     switch (b.dataset.a) {
       case 'cam': d.$('#f-cam').click(); break;
@@ -235,7 +239,7 @@ export function photoDialog(x, files = []) {
         try { const l = []; for (const i of await navigator.clipboard.read()) { const t = i.types.find((q) => q.startsWith('image/')); if (t) l.push(await i.getType(t)); } if (l.length) take(l); else x.toast('In der Zwischenablage liegt kein Bild. Kopiere zuerst ein Bild mit Noten.', true); } catch { x.toast('Der Browser gibt die Zwischenablage nicht frei. Nimm „Bild aussuchen“.', true); }
         break;
       case 'stop': stop(); break;
-      case 'again': view.close(); view = null; S.pages = []; S.bar = undefined; start(); break;
+      case 'again': view.close(); view = null; S.pages = []; S.bar = undefined; S.join = 0; start(); break;
       case 'play': if (view.playing) view.stop(); else view.play().catch(x.soundFail); break;
       case 'in': put(); break;
     }

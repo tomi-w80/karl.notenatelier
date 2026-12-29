@@ -768,6 +768,32 @@ await test('Noten lesen: Tonart, Vorzeichen und Taktfüllung', () => {
   assert.deepEqual(ev, ['32/4 33/4 34/4', '35/4. 36/8 37/4', '31#/4 31#/4 r/4']);
   assert.deepEqual(R.bad, []);
 });
+await test('Klammern: Welche Zeilen klingen zusammen?', async () => {
+  const { join } = await load('blatt.js'), w = 900, s = 12, sym = (g, k, x) => ({ g, k, x, r: 20, p: 0.95, d: { [k]: 1 } });
+  // Zeilen bei y, links ein Strich (left) und durchgehende Taktstriche (thru) zwischen den Zeilen eines Systems
+  const page = (ys, size, clefs, { left = false, thru = false } = {}) => {
+    const I = new Float32Array(w * 1600), Z = (y) => ({ x0: 100, x1: 800, y: () => y, s: () => s }), bars = [300, 500, 800];
+    ys.forEach((y, i) => { if ((i + 1) % size) for (let v = y; v < ys[i + 1]; v++) for (const x of [...(left ? [100] : []), ...(thru ? bars : [])]) I[v * w + x] = I[v * w + x + 1] = 1; });
+    const xs = Float32Array.from({ length: 701 }, (_, i) => i + 100), rows = ys.map((y, i) => ({ Z: Z(y), y, y0: y, y1: y, x0: 100, x1: 800, s, xs, page: Lesen.place({ xs, x1: 800 }), S: [...(clefs[i] ? [sym(3, clefs[i], 30)] : []), ...bars.map((x) => sym(4, 'strich', x - 100))] }));
+    return join({ I, im: { w, h: 1600 }, level: 1 }, rows).systems.map((q) => q.length).join();
+  };
+  const P = [100, 220, 460, 580, 820, 940], eng = [100, 280, 460, 640, 820, 1000];
+  assert.equal(page(P, 2, 'GFGFGF', { left: true }), '2,2,2'); // Strich ganz vorn
+  assert.equal(page(P, 2, 'GGGGGG', { thru: true }), '2,2,2'); // durchgehende Taktstriche
+  assert.equal(page(P, 2, 'GFGFGF'), '2,2,2'); // Rand abgeschnitten: Schlüssel und Abstände
+  assert.equal(page(eng, 1, 'GGGGGG'), '1,1,1,1,1,1'); // sechs einzelne Zeilen
+  assert.equal(page(eng, 1, 'GFGFGF'), '1,1,1,1,1,1'); // gleiche Abstände: nichts spricht für Paare
+  assert.equal(page([100, 220, 340, 600, 720, 840], 3, 'GGFGGF', { left: true }), '3,3');
+});
+await test('Abfotografiert: schweigende Zeilen fehlen im System', () => {
+  const xs = Float32Array.from({ length: 700 }, (_, i) => i), z = (k, x, r) => ({ g: /^k/.test(k) ? 0 : k === 'strich' ? 4 : /^z/.test(k) ? 5 : 3, k, x, r, p: 0.9, d: { [k]: 0.9 }, punkt: 0, hoch: 1, runter: 0, bogenan: 0, bogenaus: 0 });
+  const row = (clef, y, r) => ({ S: [z(clef, 40, clef === 'F' ? 18 : 22), z('k1', 200, r), z('strich', 560, 20)], xs, x0: 0, x1: 600, y, y0: y, y1: y, s: 12 });
+  const R = Lesen.toSong([[row('G', 100, 20), row('G', 220, 22), row('F', 340, 20)], [row('G', 500, 21), row('F', 620, 19)], [row('G', 800, 20), row('G', 920, 22), row('F', 1040, 20)]]);
+  assert.equal(R.left, 0); assert.equal(R.staves, 3); assert.equal(R.song.measures.length, 3);
+  assert.deepEqual(R.song.parts.map((p) => p.staves.map((q) => q.clef).join()), ['treble', 'treble,bass']); // Melodie und Klavier
+  const st = R.song.parts.flatMap((p) => p.staves), on = (m, i) => (R.song.measures[m].ev[st[i].id] || []).some((e) => e.n.length);
+  assert.deepEqual([0, 1, 2].map((i) => on(1, i)), [false, true, true]);
+});
 
 if (failed) process.exit(1);
 console.log(`✓ Notenatelier: ${n} Prüfungen`);

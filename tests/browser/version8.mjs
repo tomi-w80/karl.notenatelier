@@ -1,7 +1,7 @@
 // Version 8: Notenblatt fotografieren, Bild aussuchen oder einfügen → echte Noten
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {start,ok,done,newSong,TMP} from './helfer.mjs';
-const D=path.join(path.dirname(fileURLToPath(import.meta.url)),'../daten'),freude=path.join(D,'blatt-freude.jpg'),klavier=path.join(D,'blatt-klavier.jpg');
+const D=path.join(path.dirname(fileURLToPath(import.meta.url)),'../daten'),freude=path.join(D,'blatt-freude.jpg'),klavier=path.join(D,'blatt-klavier.jpg'),klammer=path.join(D,'blatt-klammer.jpg');
 const {c,p}=await start({ctx:{serviceWorkers:'block'}});const S=(f,a)=>p.evaluate(f,a),W=ms=>p.waitForTimeout(ms);
 const noten=()=>S(()=>{const s=atelier.song,N=n=>'cdefgab'[n.s%7]+(n.s/7|0)+(n.a>0?'#':n.a<0?'b':'');return s.parts.flatMap(q=>q.staves).map(st=>s.measures.map(m=>(m.ev[st.id]||[]).map(e=>(e.n.map(N).join('+')||'r')+'/'+e.d+(e.dot?'.':'')).join(' ')).join(' | '))});
 const fertig=()=>p.waitForSelector('.foto[data-s=result]',{timeout:60000}),fremd=[];p.on('request',r=>{if(!r.url().startsWith(new URL(p.url()).origin)&&!/^(blob|data):/.test(r.url()))fremd.push(r.url())});
@@ -19,6 +19,12 @@ await newSong(p,'Mein Klavier',['piano'],{bars:4});await p.click('#b-foto');awai
 a=await noten();ok(a.length===2,'zwei Hände in zwei Zeilen',a.length);const R='c5/4 a4/4 f4/4 | g4/8 a4/8 b4b/4 d5/4 | c5/4 b4/4 c5/4 | a4/2 r/4 | f5/4 e5/4 d5/4 | c5/8 d5/8 a4/4 f4/4 | g4/4 e4/4 c4/4 | f4/2 r/4',L='f3/4 a3+c4/4 a3+c4/4 | b2b/4 f3+b3b/4 f3+b3b/4 | c3/4 e3+b3b/4 e3+b3b/4 | f3/4 a3+c4/4 r/4 | b2b/4 d3+f3+b3b/4 d3+f3+b3b/4 | f3/4 a3+c4/4 a3+c4/4 | c3/4 e3+b3b/4 e3+b3b/4 | f2+f3/2 r/4';
 ok(a[0]===R,'rechte Hand stimmt',a[0]===R?'':a[0]);ok(a[1]===L,'linke Hand stimmt',a[1]===L?'':a[1]);
 ok(await S(()=>atelier.song.measures.length===8&&atelier.song.measures[0].ts.join()==='3,4'),'leeres Lied: Noten stehen am Anfang');await p.click('#b-undo');await W(300);ok(await S(()=>atelier.song.measures.length===4),'Rückgängig nimmt alles weg');
+// ---- Gewölbt und links abgeschnitten: Die Zeilen unter der Klammer klingen trotzdem zusammen ----
+await p.click('#b-foto');await p.setInputFiles('#f-pic',klammer);await fertig();ok(await S(()=>/^59 Töne in 8 Takten/.test(document.querySelector('.foto-sum').textContent)&&/immer 2/.test(document.querySelector('.foto-join [aria-pressed=true]').textContent)),'Klammer erkannt: immer zwei Zeilen zusammen',await S(()=>document.querySelector('.foto-ctl').textContent.slice(0,300)));
+await p.click('[data-join="1"]');ok(await S(()=>/in 16 Takten/.test(document.querySelector('.foto-sum').textContent)&&document.querySelector('[data-join="1"]').getAttribute('aria-pressed')==='true'),'von Hand: jede Zeile einzeln');
+await p.click('[data-join="2"]');ok(await S(()=>/in 8 Takten/.test(document.querySelector('.foto-sum').textContent)),'von Hand: immer zwei Zeilen');await p.click('.foto [data-inst=violin]');
+await p.fill('#f-title','Klammer');await p.click('[data-a=in]');await p.waitForFunction(()=>atelier.song.title==='Klammer');a=await noten();ok(a.length===2&&a[0]===R&&a[1]===L,'Melodie und Bass stimmen Note für Note',a.join('\n'));ok(await S(()=>atelier.song.parts.map(q=>q.inst).join()==='violin,cello'),'Violine und Cello statt zwei Händen');
+await newSong(p,'Weiter',['piano'],{bars:4});
 // ---- Einfügen aus der Zwischenablage, anhängen ----
 const bild=fs.readFileSync(freude).toString('base64');
 await S(async b=>{const f=new File([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],'x.jpg',{type:'image/jpeg'}),d=new DataTransfer();d.items.add(f);document.body.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))},bild);
