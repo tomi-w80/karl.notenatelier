@@ -576,6 +576,48 @@ await test('Summen: Rutschen und Wackeln werden keine eigenen Noten', () => {
   }
   assert.ok(dazu <= soll * 0.02 && fehlt <= soll * 0.03 && falsch <= soll * 0.05, `von ${soll} Tönen: ${dazu} erfunden, ${fehlt} fehlen, ${falsch} falsch`);
 });
+await test('Summen: tiefe Stimme rutscht nicht in die Oktave darunter', () => {
+  // Alle 10 ms zwei Möglichkeiten: der echte Ton und die Oktave darunter, die in Ton 3 etwas klarer aussieht
+  const db = [], cands = [], ton = [50, 52, 54, 55, 54, 52];
+  ton.forEach((m, k) => { for (let i = 0; i < 50; i++) { const still = i > 44; db.push(still ? -80 : -20); cands.push(still ? [] : [{ m, bad: k === 2 ? 0.2 : 0.05 }, { m: m - 12, bad: k === 2 ? 0.08 : 0.3 }]); } });
+  assert.deepEqual(Summ.findNotes(Summ.trace({ db, cands })).notes.map((n) => n.midi), ton);
+});
+await test('Summen: die Melodie wird im Ganzen gelesen, mit Tonart', () => {
+  const lies = (raw, ks = null) => { const n = raw.map((r, i) => ({ raw: r, s: i * 0.5, e: i * 0.5 + 0.45 })); return { key: Summ.readMelody(n, ks), n }; };
+  const falsch = { alt: 0, neu: 0 };
+  let gut = 0, zahl = 0, seed = 5;
+  const z = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, g = () => (z() + z() + z() + z() - 2) / 0.577;
+  for (const [name, ks] of [['voegel', 0], ['freude', 2], ['walzer', 1]]) for (let k = 0; k < 30; k++) {
+    const soll = ereignisse(LIEDER[name]).map((e) => e.midi), raw = soll.map((m) => m + g() * 0.3), { key, n } = lies(raw);
+    zahl++; if (key.ks === ks) gut++;
+    soll.forEach((m, i) => { if (Math.round(raw[i]) !== m) falsch.alt++; if (n[i].midi !== m) falsch.neu++; });
+  }
+  assert.ok(gut >= zahl * 0.85, `Tonart ${gut} von ${zahl}`);
+  assert.ok(falsch.neu < falsch.alt * 0.55, `falsche Töne ${falsch.neu}, einzeln gerundet ${falsch.alt}`);
+  // Wer genau singt, behält auch Töne, die nicht in die Tonart passen
+  const bunt = [60, 62, 64, 66, 67, 68, 69, 67, 63, 64, 62, 61, 60];
+  assert.deepEqual(lies(bunt.map((m, i) => m + (i % 3 - 1) * 0.06)).n.map((n) => n.midi), bunt);
+  // Feste Tonart gilt, von Hand geänderte Töne bleiben
+  assert.equal(lies([60, 62, 64, 65, 67], -3).key.ks, -3);
+  const own = [60, 62, 64, 65, 67].map((r, i) => ({ raw: r, midi: i === 2 ? 66 : r, own: i === 2, s: i, e: i + 0.9 }));
+  Summ.readMelody(own);
+  assert.equal(own[2].midi, 66);
+});
+await test('Summen: beim Mithören in Stücken kommt dasselbe heraus', () => {
+  const { x } = summ(LIEDER.voegel, { seed: 3, wild: 1 }), y = new Float32Array(x.length);
+  for (let a = 0, T; a < x.length; a += 7001) { y.set(Summ.to16k(x, 16000, a, Math.min(x.length, a + 7001)), a); T = Summ.listen(y.subarray(0, a), T); }
+  assert.deepEqual(y, x);
+  const r48 = Float32Array.from({ length: 48000 }, (_, i) => Math.sin(i / 30)), ganz = Summ.to16k(r48, 48000), teil = Summ.to16k(r48, 48000, 5000, 9000);
+  assert.deepEqual([...teil], [...ganz.subarray(5000, 9000)]);
+  let T; for (let a = 7001; a < x.length + 7001; a += 7001) T = Summ.listen(x.subarray(0, a), T);
+  assert.deepEqual(Summ.findNotes(Summ.trace(T)).notes, Summ.findNotes(Summ.track(x)).notes);
+});
+await test('Gesummtes bleibt in der gesungenen Lage, wenn das Instrument dort hinkommt', () => {
+  assert.equal(Satz.singOctave([43, 47, 50], 'piano'), 0);
+  assert.equal(Satz.singOctave([43, 47, 50], 'cello'), 0);
+  assert.ok(Satz.singOctave([43, 47, 50], 'violin') >= 12);
+  assert.ok(Satz.singOctave([43, 47, 50], 'violin') % 12 === 0);
+});
 await test('Summen: Was die App selbst spielt, wird aus der Aufnahme herausgerechnet', () => {
   const { x, ref } = summ(LIEDER.voegel, { bpm: 98, seed: 7, vorher: 2.6 }), own = new Float32Array(x.length), mic = Float32Array.from(x), echo = [[1500, 1], [1610, -0.4], [2050, 0.3], [2900, -0.15]];
   for (let b = 0; b * 9796 + 2000 < x.length; b++) for (let i = 0; i < 1300; i++) own[1600 + b * 9796 + i] = 0.4 * Math.sin((6.2832 * (b % 4 ? 1175 : 1760) * i) / 16000) * Math.exp(-i / 180);

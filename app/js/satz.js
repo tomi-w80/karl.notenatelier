@@ -149,6 +149,14 @@ export function guessTime(ev) {
   return three.v > four.v + 0.075 && ev.length > 5 ? [3, 4] : [4, 4];
 }
 // Eine Tonfolge um Oktaven so verschieben, dass sie bequem in den Umfang des Instruments passt
+// Gesummtes: Bleibt, wo es gesungen wurde. Nur wenn das Instrument dort nicht hinkommt, rückt es um Oktaven.
+const WIDE = { piano: [26, 98], organ: [36, 96], synth: [28, 98], harp: [26, 98] };
+export function singOctave(midis, inst) {
+  const [lo, hi] = WIDE[inst] || RANGE[inst] || [36, 96];
+  let best = 0, c = Infinity;
+  for (let o = -60; o <= 60; o += 12) { let v = Math.abs(o) * 0.02 * midis.length; for (const m of midis) v += Math.max(0, lo - m - o, m + o - hi); if (v < c) { c = v; best = o; } }
+  return best;
+}
 export function octaveFor(midis, inst) {
   const [lo, hi] = RANGE[inst] || [48, 84], mid = (lo + hi) / 2 + (hi - lo > 26 ? -2 : 0);
   let best = 0, c = Infinity;

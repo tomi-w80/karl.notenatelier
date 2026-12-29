@@ -1,6 +1,7 @@
 // Summen → Noten. Rechnet nur mit Zahlen, ohne Mikrofon und Oberfläche, damit alles ohne Browser prüfbar ist.
 //   track(x)            Tonhöhe, Lautstärke und Klangwechsel alle 10 ms
 //   findNotes(track)    einzelne Töne mit Anfang, Ende und Höhe
+//   readMelody(notes)   welche Noten und welche Tonart gemeint sind, aus der ganzen Melodie gelesen
 //   fitRhythm(notes)    Tempo finden und jeden Ton auf Zählzeiten setzen
 //   removeOwn(x, ref)   zieht ab, was die App beim Aufnehmen selbst gespielt hat
 //   findHits(x)         Beatbox und Klatschen → Schläge für das Schlagzeug
@@ -11,9 +12,10 @@ const midiOf = (hz) => 69 + 12 * Math.log2(hz / 440);
 const median = (a) => { const b = [...a].sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[n >> 1] : (b[n / 2 - 1] + b[n / 2]) / 2) : 0; };
 
 // Auf 16 kHz umrechnen (mit Tiefpass, sonst entstehen falsche Töne)
-export function to16k(x, rate) {
-  if (rate === RATE) return x;
-  const step = rate / RATE, n = Math.floor(x.length / step), y = new Float32Array(n), R = Math.ceil(8 * Math.max(1, step)), cut = Math.min(1, 1 / step) * 0.94, K = 64, tab = [];
+// from, to: nur diese Ausgabewerte (fürs Mithören während der Aufnahme)
+export function to16k(x, rate, from = 0, to = Math.floor((x.length * RATE) / rate)) {
+  if (rate === RATE) return from || to !== x.length ? x.slice(from, to) : x;
+  const step = rate / RATE, n = Math.max(0, to - from), y = new Float32Array(n), R = Math.ceil(8 * Math.max(1, step)), cut = Math.min(1, 1 / step) * 0.94, K = 64, tab = [];
   for (let k = 0; k <= K; k++) { // gefensterter Sinus für jede Lage zwischen zwei Abtastwerten
     const h = new Float32Array(2 * R), f = k / K;
     let sum = 0;
@@ -22,9 +24,9 @@ export function to16k(x, rate) {
     tab.push(h);
   }
   for (let i = 0; i < n; i++) {
-    const p = i * step, a = Math.floor(p), h = tab[Math.round((p - a) * K)], from = a - R + 1;
+    const p = (i + from) * step, a = Math.floor(p), h = tab[Math.round((p - a) * K)], z0 = a - R + 1;
     let s = 0;
-    for (let k = Math.max(0, -from), z = Math.min(2 * R, x.length - from); k < z; k++) s += x[from + k] * h[k];
+    for (let k = Math.max(0, -z0), z = Math.min(2 * R, x.length - z0); k < z; k++) s += x[z0 + k] * h[k];
     y[i] = s;
   }
   return y;
@@ -127,24 +129,50 @@ export function pitchAt(x, at) {
 }
 export const level = (x, at, n = 480) => { let s = 0, c = 0; for (let i = Math.max(0, at); i < Math.min(x.length, at + n); i++) { s += x[i] * x[i]; c++; } return 10 * Math.log10(s / Math.max(1, c) + 1e-10); };
 
-export function track(x, progress) {
-  const n = Math.max(0, Math.floor((x.length - WIN) / HOP)), db = new Float32Array(n), cands = [];
-  for (let i = 0; i < n; i++) db[i] = level(x, i * HOP + (WIN - LAG_MAX) / 2 - 240);
-  const sorted = [...db].sort((a, b) => a - b), floor = sorted[Math.floor(n * 0.08)] ?? -90, top = sorted[Math.floor(n * 0.95)] ?? -90;
+// Alle Kandidaten für Tonhöhen, alle 10 ms. T: weiterrechnen, wo der letzte Aufruf aufgehört hat
+export function listen(x, T = { db: [], cands: [] }) {
+  const n = Math.max(0, Math.floor((x.length - WIN) / HOP));
+  for (let i = T.db.length; i < n; i++) {
+    const db = level(x, i * HOP + (WIN - LAG_MAX) / 2 - 240);
+    T.db.push(db);
+    T.cands.push(db > -62 ? pitchAt(x, i * HOP) : []);
+  }
+  return T;
+}
+export const track = (x) => trace(listen(x));
+// Der wahrscheinlichste Weg durch alle Kandidaten: kleine Schritte sind billig, Oktavsprünge teuer.
+// Danach noch zweimal mit dem Wissen, in welcher Lage hier gesungen wird. Sonst rutscht bei tiefen Stimmen ein Ton leicht eine Oktave nach unten.
+export function trace({ db: list, cands }) {
+  const n = list.length, db = Float32Array.from(list), sorted = [...db].sort((a, b) => a - b), floor = sorted[Math.floor(n * 0.08)] ?? -90, top = sorted[Math.floor(n * 0.95)] ?? -90;
   const gate = Math.max(-62, Math.min(top - 14, Math.max(floor + 8, top - 34)));
-  for (let i = 0; i < n; i++) { cands.push(db[i] > gate ? pitchAt(x, i * HOP) : []); if (progress && i % 400 === 0) progress(i / n); }
-  // Der wahrscheinlichste Weg durch alle Kandidaten: kleine Schritte sind billig, Oktavsprünge teuer
-  const NONE = { m: 0, bad: 0.34 }, back = [];
+  let way = walk(cands, db, gate, null);
+  for (let z = 0; z < 2; z++) way = walk(cands, db, gate, around(way));
+  return { n, ...way, db, gate, top, hop: HOP / RATE };
+}
+// Mittlere Lage der Stimme um jede Stelle herum (3 s) und im Ganzen
+function around({ m, clear }) {
+  const n = m.length, ref = new Float32Array(n), all = [];
+  for (let i = 0; i < n; i++) if (m[i] && clear[i] > 0.7) all.push(m[i]);
+  const mid = median(all);
+  for (let i = 0; i < n; i += 10) {
+    const w = [];
+    for (let k = Math.max(0, i - 150); k < Math.min(n, i + 150); k += 2) if (m[k] && clear[k] > 0.7) w.push(m[k]);
+    ref.fill(w.length > 15 ? median(w) * 0.6 + mid * 0.4 : mid, i, Math.min(n, i + 10));
+  }
+  return ref;
+}
+function walk(cands, db, gate, ref) {
+  const n = cands.length, NONE = { m: 0, bad: 0.34 }, back = [];
   let prev = [{ c: NONE, cost: 0 }];
   for (let i = 0; i < n; i++) {
-    const now = [NONE, ...cands[i]].map((c) => {
+    const now = [NONE, ...(db[i] > gate ? cands[i] : [])].map((c) => {
       let best = Infinity, from = 0;
-      const lowest = c.m ? 0.0007 * (128 - c.m) * -1 + 0.05 : 0; // bei Gleichstand den höheren Ton (kürzester Versatz), sonst entstehen Unter-Oktaven
+      const own = c.m ? 0.0007 * (128 - c.m) + (ref?.[i] ? Math.min(0.7, Math.max(0, ref[i] - c.m - 7, c.m - ref[i] - 9) * 0.12) : 0) : 0; // bei Gleichstand den höheren Ton, sonst entstehen Unter-Oktaven
       prev.forEach((p, k) => {
         const jump = !c.m && !p.c.m ? 0 : !c.m || !p.c.m ? 0.18 : Math.min(0.9, Math.abs(c.m - p.c.m) * 0.09 + (Math.abs(Math.abs(c.m - p.c.m) - 12) < 0.6 ? 0.35 : 0));
         if (p.cost + jump < best) { best = p.cost + jump; from = k; }
       });
-      return { c, cost: best + c.bad + (c.m ? 0.05 - lowest : 0), from };
+      return { c, cost: best + c.bad + own, from };
     });
     back.push(now);
     prev = now;
@@ -152,7 +180,7 @@ export function track(x, progress) {
   const m = new Float32Array(n), clear = new Float32Array(n);
   let k = prev.reduce((b, p, i) => (p.cost < prev[b].cost ? i : b), 0);
   for (let i = n - 1; i >= 0; i--) { const s = back[i][k]; m[i] = s.c.m; clear[i] = s.c.m ? 1 - s.c.bad : 0; k = s.from; }
-  return { n, m, db, clear, gate, top, hop: HOP / RATE };
+  return { m, clear };
 }
 
 // ---------- Einzelne Töne ----------
@@ -178,7 +206,7 @@ function tuning(list) {
   return Math.hypot(re, im) > 1e-9 ? Math.atan2(im, re) / (2 * Math.PI) : 0;
 }
 // Regler „Weniger Töne … Mehr Töne“: Wie deutlich muss ein neuer Ton sein?
-const FINE = { '-2': 2.6, '-1': 1.6, 0: 1, 1: 0.6, 2: 0.35 };
+const FINE = { '-2': 2.6, '-1': 1.6, 0: 1, 1: 0.3, 2: 0.12 };
 export function findNotes(T, { minLen = 0.09, fine = 0 } = {}) {
   const { n, m, db, hop } = T, sm = new Float32Array(n), more = FINE[fine] ?? 1;
   for (let i = 0; i < n; i++) if (m[i]) { const w = []; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) if (m[k]) w.push(m[k]); sm[i] = median(w); }
@@ -207,17 +235,13 @@ export function findNotes(T, { minLen = 0.09, fine = 0 } = {}) {
   list = list.filter((q) => loud(q) > ref - 20);
   const off = drifting(list.filter((q) => q.b - q.a > 8).map((q) => ({ i: (q.a + q.b) / 2, m: q.m, w: Math.min(40, q.b - q.a) })));
   const notes = list.map((q) => { const raw = q.m - off((q.a + q.b) / 2); return { s: q.a * hop + 0.03, e: q.b * hop + 0.03, raw, midi: Math.round(raw), db: loud(q) }; });
-  const key = findKey(notes);
-  for (const q of notes) { // Knapp daneben? Dann zählt der Ton, der zur Tonart passt
-    const r = q.raw - Math.round(q.raw), other = Math.round(q.raw) + (r > 0 ? 1 : -1);
-    if (Math.abs(r) > 0.27 && key.sure && !inKey(key.ks, Math.round(q.raw)) && inKey(key.ks, other)) q.midi = other;
-  }
-  return { notes, tune: off(0), key };
+  return { notes, tune: off(0), key: readMelody(notes) };
 }
 const REACH = 9; // so viele Hundertstel um eine Stelle herum zählen für einen neuen Ansatz
 // Preise, abgestimmt an echten Aufnahmen und künstlichen Summern: base für jeden Ton, gain zurück bei hörbarem Ansatz (Lautstärke fällt um dipFrom … dipTo dB),
 // short für sehr kurze Töne. head und tail: Hundertstel am Anfang und Ende, die nur mit edge zählen. tol: so viel darf die Stimme wackeln.
-const C = { base: 10, gain: 5, gapHit: 0.35, dipFrom: 1.5, dipTo: 4.5, short: 9, edge: 0.22, head: 24, tail: 16, tol: 0.35 };
+// glide: Aufschlag, wenn die Stimme ohne neuen Ansatz nur weitergleitet und nirgends wenigstens still Hundertstel stehen bleibt
+const C = { base: 10, gain: 5, gapHit: 0.35, dipFrom: 1.5, dipTo: 4.5, short: 9, edge: 0.22, head: 24, tail: 16, tol: 0.35, glide: 8, still: 6 };
 // Ein Bogen → Töne. Gesucht ist die Aufteilung, die am wenigsten kostet: Jeder zusätzliche Ton kostet, außer er setzt hörbar neu an.
 // Anfang und Ende eines Tons zählen kaum mit, denn dort rutscht jede Stimme hinein und heraus.
 function arc(sm, dip, a, b, more) {
@@ -249,9 +273,10 @@ function arc(sm, dip, a, b, more) {
       let c = own;
       if (p) {
         const d = Math.abs(q.m - p.m), hit = hits[i];
-        c += p.cost + (C.base * (1 - hit) - C.gain * hit) * more ** (hit < 0.7 ? 1 : 0.3) + (d < 0.6 && hit < 0.35 ? 14 : 0); // gleicher Ton ohne neuen Ansatz ist kein neuer Ton
+        c += p.cost + (C.base * (1 - hit) - C.gain * hit) * more ** (hit < 0.7 ? 1 : 0.3) + (d < 0.6 && hit < 0.35 ? 14 : 0) // gleicher Ton ohne neuen Ansatz ist kein neuer Ton
+          + C.glide * more * (1 - hit) * (2 - q.still - p.still);
       }
-      if (c < best[j] + 25) lead[j].push({ cost: c, m: q.m, a: cuts[i], b: z, was: p });
+      if (c < best[j] + 25) lead[j].push({ cost: c, m: q.m, still: q.still, a: cuts[i], b: z, was: p });
       if (c < best[j]) best[j] = c;
     }
     if (lead[j].length > 24) lead[j] = lead[j].sort((x, y) => x.cost - y.cost).slice(0, 12);
@@ -268,7 +293,7 @@ function fitTone(sm, a, b) {
     const x = i - a, y = b - 1 - i, edge = x < h ? C.edge + (1 - C.edge) * (x / h) ** 2 : y < t ? C.edge + (1 - C.edge) * (y / t) ** 2 : 1, s = i > a + 1 && i < b - 2 && sm[i - 2] && sm[i + 2] ? Math.abs(sm[i + 2] - sm[i - 2]) : 0.3;
     v.push(sm[i]); w.push([edge, edge / (1 + (s / 0.35) ** 2)]);
   }
-  if (!v.length) return { m: 0, cost: 99 };
+  if (!v.length) return { m: 0, cost: 99, still: 0 };
   let top = -1, m = v[0];
   const jump = Math.max(1, Math.floor(v.length / 24));
   for (let k = 0; k < v.length; k += jump) { let s = 0; for (let i = 0; i < v.length; i++) { const d = Math.abs(v[i] - v[k]); if (d < 0.8) s += w[i][1] * (1 - (d / 0.8) ** 2); } if (s > top) { top = s; m = v[k]; } }
@@ -276,15 +301,93 @@ function fitTone(sm, a, b) {
   for (let i = 0; i < v.length; i++) { const d = Math.abs(v[i] - m); if (d < 0.8) { s += (v[i] - m) * w[i][1]; W += w[i][1]; } }
   m += s / W;
   for (let i = 0; i < v.length; i++) { const d = Math.abs(v[i] - m), o = Math.abs(d - 12) < 0.8 ? 0.7 : Math.min(2, Math.max(0, d - C.tol)); cost += o * w[i][0]; }
-  return { m, cost };
+  let still = 0; // so lange bleibt die Stimme auf dem Ton stehen
+  for (let i = a + 4; i < b - 4; i++) if (sm[i - 4] && sm[i + 4] && Math.abs(sm[i + 4] - sm[i - 4]) < 0.3 && Math.abs(sm[i] - m) < 0.6) still++;
+  return { m, cost, still: Math.min(1, still / C.still) };
 }
+
+// ---------- Melodie lesen ----------
+// Niemand trifft jeden Ton genau. Einzeln gerundet landet deshalb jeder fünfte Ton einen Halbton daneben.
+// Darum wird die ganze Melodie auf einmal gelesen: Welche Noten in welcher Tonart passen am besten zu allem, was zu hören war?
+// Wie wahrscheinlich ein Tonschritt ist, ist aus 1400 Volksliedern gezählt. STEP: je Stufe über dem Grundton die Schritte von −12 bis +12
+// Halbtönen, zwei Ziffern je Schritt, als Kosten (−10·ln). TONE: Kosten der zwölf Stufen selbst.
+const STEP = [
+  '55996173425962266530392014611642213777307547757050',
+  '82546947476546603143191337162920305349644966585481',
+  '67808766903699556432115715341529653091499956599964',
+  '70686490557070484921401218321464275067686951956979',
+  '74868548995899582274126415194818763799684599779968',
+  '83995799617144508321281017621754336458529956857972',
+  '83528757775451723045122529114423603942754664496481',
+  '56997879513799374420154512442251402493436639499954',
+  '80647960467347512821370927252834286153484546775578',
+  '65996957834881433245075816462129673796514676659959',
+  '81715788495052386120262120361355312747437939826879',
+  '65619956835463622658146222096322523954764878589978',
+].map((w) => w.match(/../g).map(Number));
+const TONE = [18, 52, 19, 36, 18, 22, 46, 16, 47, 26, 44, 29];
+const BINS = 31, NEAR = 5; // Verstimmung −1,5 … +1,5 in Zehnteln, fünf Noten zur Auswahl je Ton
+// Setzt q.midi für alle Töne und liefert die Tonart. ks: feste Tonart (sonst wird sie gesucht). Von Hand geänderte Töne (q.own) bleiben.
+export function readMelody(notes, ks = null) {
+  const n = notes.length;
+  if (!n) return { ks: ks ?? 0, minor: false, root: 0, sure: false };
+  // Wer genau singt, dem wird auch ein ungewöhnlicher Ton geglaubt
+  let e = 0, W = 0;
+  for (const q of notes) { const d = q.raw - Math.round(q.raw), w = Math.min(0.4, q.e - q.s); e += d * d * w; W += w; }
+  const sig = Math.max(0.16, Math.min(0.5, Math.sqrt(e / W) * 1.9)), low = notes.map((q) => Math.round(q.raw) - 2), size = NEAR * BINS;
+  const fit = notes.map((q, i) => {
+    const s = sig + 0.25 * Math.max(0, 1 - (q.e - q.s) / 0.3), out = new Float64Array(size);
+    for (let a = 0; a < NEAR; a++) for (let b = 0; b < BINS; b++) { const d = (q.raw - low[i] - a - (b - 15) / 10) / s; out[a * BINS + b] = q.own && low[i] + a !== q.midi ? 1e6 : Math.min(q.own ? 0.1 : 8, (d * d) / 2); }
+    return out;
+  });
+  const all = [];
+  for (let key = 0; key < 12; key++) {
+    if (ks !== null && KS_OF[key] !== ks && KS_OF[key] !== ks - 12 && KS_OF[key] !== ks + 12) continue;
+    let was = new Float64Array(size), now = new Float64Array(size);
+    const back = [], pc = (m) => (((m - key) % 12) + 12) % 12, moved = new Float64Array(size), via = new Int16Array(size);
+    for (let a = 0; a < NEAR; a++) for (let b = 0; b < BINS; b++) was[a * BINS + b] = Math.abs(b - 15) > 5 ? 1e9 : fit[0][a * BINS + b] + TONE[pc(low[0] + a)] * 0.05;
+    for (let i = 1; i < n; i++) {
+      const from = new Int16Array(size), rise = notes[i].raw - notes[i - 1].raw;
+      for (let p = 0; p < size; p++) { // die Stimmung darf langsam wandern
+        const b = p % BINS;
+        let c = Infinity, f = p;
+        for (let q = Math.max(0, b - 4); q <= Math.min(BINS - 1, b + 4); q++) { const v = was[p - b + q] + Math.min(5, ((b - q) / 1.4) ** 2 / 2); if (v < c) { c = v; f = p - b + q; } }
+        moved[p] = c; via[p] = f;
+      }
+      for (let a = 0; a < NEAR; a++) {
+        const step = [];
+        for (let p = 0; p < NEAR; p++) {
+          const d = low[i] + a - low[i - 1] - p, turn = Math.abs(rise) > 0.6 && d * rise <= 0 ? TURN * Math.min(2, Math.abs(rise)) * (d ? 2 : 1) : 0; // hochgesungen heißt hoch geschrieben
+          step.push((Math.abs(d) > 12 ? 99 : STEP[pc(low[i - 1] + p)][d + 12]) * 0.05 + turn);
+        }
+        for (let b = 0; b < BINS; b++) {
+          let c = Infinity, f = 0;
+          for (let p = 0; p < NEAR; p++) { const v = moved[p * BINS + b] + step[p]; if (v < c) { c = v; f = via[p * BINS + b]; } }
+          now[a * BINS + b] = c + fit[i][a * BINS + b]; from[a * BINS + b] = f;
+        }
+      }
+      back.push(from);
+      [was, now] = [now, was];
+    }
+    let z = 0;
+    for (let p = 1; p < size; p++) if (was[p] < was[z]) z = p;
+    all.push({ key, cost: was[z], z, back });
+  }
+  all.sort((a, b) => a.cost - b.cost);
+  const [best, next] = all;
+  for (let i = n - 1, z = best.z; i >= 0; i--) { if (!notes[i].own) notes[i].midi = low[i] + Math.floor(z / BINS); z = i ? best.back[i - 1][z] : 0; }
+  const mine = ks ?? KS_OF[best.key], { minor } = findKey(notes, KS_OF[best.key]);
+  return { ks: mine, minor, root: (best.key + (minor ? 9 : 0)) % 12, sure: ks !== null || (n >= 6 && next.cost - best.cost > 1), clear: next ? next.cost - best.cost : 99 };
+}
+const TURN = 1;
 
 // ---------- Tonart ----------
 const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 const KS_OF = { 0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: 6, 1: -5, 8: -4, 3: -3, 10: -2, 5: -1 };
 export const inKey = (ks, midi) => { const tonic = (((ks * 7) % 12) + 12) % 12; return [0, 2, 4, 5, 7, 9, 11].includes((((midi - tonic) % 12) + 12) % 12); };
 // notes: [{ midi, s, e }] → { ks, minor, root, sure }
-export function findKey(notes) {
+// only: Vorzeichen stehen fest, gefragt ist nur noch Dur oder Moll
+export function findKey(notes, only = null) {
   const h = Array(12).fill(0), pc = (m) => ((m % 12) + 12) % 12;
   for (const q of notes) h[pc(q.midi)] += Math.min(1.2, q.e - q.s) + 0.15;
   if (notes.length) { h[pc(notes[notes.length - 1].midi)] += 0.5; h[pc(notes[0].midi)] += 0.25; }
@@ -297,6 +400,7 @@ export function findKey(notes) {
     all.push({ root: r, minor, ks: KS_OF[minor ? (r + 3) % 12 : r], score: num / Math.sqrt(x * y || 1) });
   }
   all.sort((a, b) => b.score - a.score);
+  if (only !== null) return all.find((k) => k.ks === only);
   const best = all[0], other = all.find((k) => k.ks !== best.ks), out = notes.filter((q) => !inKey(best.ks, q.midi)).length;
   return { ks: best.ks, minor: best.minor, root: best.root, sure: notes.length >= 6 && best.score - other.score > 0.04 && out <= notes.length * 0.2 };
 }
