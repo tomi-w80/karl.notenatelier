@@ -258,7 +258,7 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
       if (T && (some || e + 2 === edges.length)) ts = T;
       if (!some) { if (b.X - a.X < sys[si][0].s * 5 || !e && b.X - left < sys[si][0].s * (Math.max(...r.map((z) => z.start)) / LINE + 4) || !edges[e + 2] && e) { if (raw.length && b.k.includes('zu')) raw[raw.length - 1].re = 1; if (b.k.includes('auf')) b.k = ['auf']; continue; } }
       const full = Array.from({ length: many }, (_, k) => rows[sys[si].slot.indexOf(k)] || { notes: [], rests: [], tris: [], digits: [], times: [], keys: [] });
-      raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows: full, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu'), loose: !!b.loose, lid: sys[si].some((z) => (z.over || []).some(([p, q]) => { const l = Math.max(a.X, z.page(p)), r = Math.min(b.X, z.page(q)); return r - l > (Math.min(b.X, right) - Math.max(a.X, left)) * 0.6; })) });
+      raw.push({ T: ts, digits: rows.map((q) => q.digits).filter((l) => l.length), ks: key, rows: full, sys: si, X: [a.X, b.X], rs: a.k.includes('auf'), re: b.k.includes('zu'), loose: !!b.loose, s: sys[si][0].s, lx: [Math.max(a.X, left), Math.min(b.X, right)], lids: (sys[si][0].over || []).map(([p, q]) => [sys[si][0].page(p), sys[si][0].page(q)]) }); // nur über der obersten Zeile, sonst sind es die Linien der Zeile darüber
     }
   });
   if (!raw.length) return null;
@@ -292,14 +292,18 @@ export function toSong(systems, { title = 'Abfotografiert' } = {}) {
       for (const f of ['notes', 'rests']) q[f] = [...q[f], ...z[f].map((n) => ({ ...n, x: n.x + move, X: n.X + by }))];
       q.tris = [...q.tris, ...z.tris.map((n) => ({ ...n, x: n.x + move }))];
     });
-    a.re = b.re; a.loose = false; a.lid = b.lid;
+    a.re = b.re; a.loose = false; a.lids = b.lids; a.lx = b.lx; a.lsys = b.sys;
     raw.splice(i + 1, 1);
   }
-  // Klammern über den Takten: 1. Mal bis zum Wiederholungszeichen, danach 2. Mal
+  // Klammern über den Takten: Die erste endet am Wiederholungszeichen, die zweite beginnt dort
+  const under = (m, [l, r], part = 0.6) => Math.min(m.lx[1], r) - Math.max(m.lx[0], l) > (m.lx[1] - m.lx[0]) * part, on = (m) => m.lsys ?? m.sys;
   raw.forEach((m, i) => {
-    if (!m.re || !m.lid || !raw[i + 1]?.lid) return;
-    for (let k = i; k >= 0 && raw[k].lid && i - k < 4 && (k === i || !raw[k].re); k--) raw[k].vt = 1;
-    for (let k = i + 1; k < raw.length && raw[k].lid && k - i <= 4; k++) raw[k].vt = 2;
+    const next = raw[i + 1];
+    if (!m.re || !next) return;
+    const one = m.lids.find((l) => Math.abs(l[1] - m.lx[1]) < m.s * 3 && under(m, l)), two = next.lids.find((l) => l[0] > next.lx[0] - next.s * 3 && l[0] < next.lx[0] + next.s * (on(next) === on(m) ? 3 : 12) && under(next, l, 0.4));
+    if (!one || !two) return;
+    for (let k = i; k >= 0 && i - k < 4 && on(raw[k]) === on(m) && under(raw[k], one) && (k === i || !raw[k].re); k--) raw[k].vt = 1;
+    for (let k = i + 1; k < raw.length && k - i <= 4 && on(raw[k]) === on(next) && under(raw[k], two, 0.4); k++) raw[k].vt = 2;
   });
   // Violin- und Bassschlüssel unter einer Klammer sind zwei Hände am Klavier, darüber steht vielleicht noch eine Melodie
   const names = clefs.map((c) => CLEF[c].clef), hands = many === 2 ? names[1] === 'bass' : many === 3 && names[0] === 'treble' && names[1] === 'treble' && names[2] === 'bass';
