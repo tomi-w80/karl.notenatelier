@@ -108,6 +108,8 @@ Wiederholung sind nur mit künstlich verwackelten Zeichnungen geprüft.
 
 Der Programmcode steht unter der GPL 3 (siehe [LICENSE](LICENSE)). Für die mitgelieferten Inhalte gelten eigene Lizenzen:
 
+- **Karls Lied „Der Ausstieg“** (`app/js/lied-ausstieg.js`): Das Lied ist von Karl Warnecke und nicht Teil der GPL.
+  Kopieren und Veröffentlichen nur mit Erlaubnis. In der App darf es jeder anhören und für sich ausprobieren.
 - Notenzeichen: Bravura, Steinberg Media Technologies, SIL Open Font License 1.1
 - Schriften: Hanken Grotesk und Old Standard, SIL Open Font License 1.1 (Texte in `app/fonts/`)
 - Klavier: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt und als MP3 gespeichert)
