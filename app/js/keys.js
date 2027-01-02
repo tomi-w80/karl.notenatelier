@@ -49,10 +49,12 @@ export class Keys {
     $('#k-back', el).onclick = () => this.api.back();
     if (!n) { $('#k-dn', el).onclick = () => { this.oct--; this.draw(); }; $('#k-up', el).onclick = () => { this.oct++; this.draw(); }; }
     const bed2 = $('#bed', el), at = (e) => { const x = document.elementFromPoint(e.clientX, e.clientY); return x && bed2.contains(x) ? x.closest('[data-m]') : null; };
-    const press = (id, k, t) => { const o = this.held.get(id); if (o?.k === k) return; if (o) { o.k.classList.remove('dn'); this.api.up(o.h, false, t); } if (!k) { this.held.delete(id); return; } k.classList.add('dn'); this.held.set(id, { k, h: this.api.down(+k.dataset.m, this.rec, t) }); };
+    const press = (id, k, t, slide) => { const o = this.held.get(id); if (o?.k === k) return; if (o) { o.k.classList.remove('dn'); this.api.up(o.h, false, t); } if (!k) { this.held.delete(id); return; } k.classList.add('dn'); this.held.set(id, { k, h: this.api.down(+k.dataset.m, this.rec, t, slide) }); };
     const off = (e) => { const o = this.held.get(e.pointerId); if (!o) return; o.k.classList.remove('dn'); this.held.delete(e.pointerId); this.api.up(o.h, !this.held.size, e.timeStamp); };
     bed2.onpointerdown = (e) => { e.preventDefault(); const k = at(e); if (!k) return; try { bed2.setPointerCapture(e.pointerId); } catch { /* egal */ } press(e.pointerId, k, e.timeStamp); };
-    bed2.onpointermove = (e) => { if (!n && !this.rec && this.held.has(e.pointerId)) { const k = at(e); if (k) press(e.pointerId, k, e.timeStamp); } };
+    bed2.onpointermove = (e) => { if (n || !this.held.has(e.pointerId) || (this.rec && (this.chord || !this.play))) return;
+      const k = at(e), r = this.rec && k && k.getBoundingClientRect(); // beim Mitschreiben zählt erst, was deutlich auf der nächsten Taste liegt
+      if (k && (!r || Math.min(e.clientX - r.left, r.right - e.clientX) > r.width * 0.2)) press(e.pointerId, k, e.timeStamp, true); };
     bed2.onpointerup = bed2.onpointercancel = off;
     bed2.oncontextmenu = (e) => e.preventDefault();
   }

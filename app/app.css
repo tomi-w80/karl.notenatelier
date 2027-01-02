@@ -388,6 +388,7 @@ dialog::backdrop { background: #0a2d34b0; }
 .hum-who button { flex: none; display: grid; justify-items: center; gap: 4px; min-width: 88px; padding: 10px 8px 8px; border: 0; border-radius: 12px; background: #fff; font-weight: 600; font-size: 13px; scroll-snap-align: center; }
 .hum-who .inst { width: 34px; height: 34px; color: var(--case); }
 .hum-who [aria-pressed='true'] { background: var(--case); color: #fff; } .hum-who [aria-pressed='true'] .inst { color: var(--brass); }
+.hum-for { margin-top: 0 !important; text-align: center; } .hum-hand:not(:empty) { margin-top: 10px; } .hum-hand .note { margin: 6px 0 0; }
 .hum-set details { margin-top: 12px; border-radius: 12px; background: #e6efed; } .hum-set summary { padding: 13px 16px; font-weight: 700; cursor: pointer; }
 .hum-set details[open] { padding: 0 16px 14px; } .hum-set details[open] summary { padding-inline: 0; } .hum-set h3 { margin-top: 10px; }
 

@@ -6,7 +6,8 @@ import { esc, instIcon, ui } from './ui.js';
 import { click } from './audio.js';
 import { Preview } from './probe.js';
 import { RATE, WIN, findZero, fitRhythm, inKey, level, pitchAt, readMelody, tint, to16k } from './summen.js';
-import { barsNeeded, findShift, guessTime, singOctave, writeLine } from './satz.js';
+import { barsNeeded, findShift, guessTime, handOctave, singOctave, writeLine } from './satz.js';
+import { leftHand } from './harmonie.js';
 
 const LONGEST = 90;
 const GRID = [['auto', 'Automatisch'], ['einfach', 'Nur Viertel'], ['normal', 'Bis Achtel'], ['fein', 'Bis Sechzehntel'], ['triolen', 'Mit Triolen']];
@@ -17,7 +18,7 @@ const sayKey = (key) => M.KEYS.find((k) => k[0] === key.ks)[1].split(' / ')[key.
 const LOW = 57; // unter a: Bassschlüssel
 
 export function humDialog(x) {
-  const S = { state: 'start', drums: false, beat: false, hear: 'klick', from: 0, raw: null, inst: null };
+  const S = { state: 'start', drums: false, beat: false, hear: 'klick', from: 0, raw: null, inst: null, hand: 'r' }; // hand: r = rechts, l = links, b = beide
   const d = x.dialog('Summen', `<div class="hum">
     <div class="hum-stage"><canvas></canvas><output class="hum-note"></output><p class="hum-say" role="status"></p></div>
     <div class="hum-ctl"></div></div>`, { cls: 'wide', onclose: () => { quit(); view?.close(); x.done(); } });
@@ -79,18 +80,33 @@ export function humDialog(x) {
   seen.observe(stage);
 
   // ---------- Anfang ----------
+  // Instrumente, die schon im Lied sind, stehen vorne
+  function players() {
+    const has = new Set(x.song().parts.map((p) => p.inst)), all = M.SCORE_ORDER.filter((k) => k !== 'drums' && k !== 'timpani');
+    return [...all.filter((k) => has.has(k)), ...all.filter((k) => !has.has(k))];
+  }
+  const who = (attr) => `<div class="hum-who">${players().map((k) => `<button type="button" data-${attr}="${k}" aria-pressed="${k === S.inst}">${instIcon(k)}<span>${M.INSTRUMENTS[k].name}</span></button>`).join('')}</div>`;
+  function choose() { // Vorschlag: das Instrument, in dem die Schreibmarke steht
+    if (S.inst && S.inst !== 'drums') return;
+    const p = M.partOfStaff(x.song(), x.act());
+    S.inst = p && p.inst !== 'drums' && p.inst !== 'timpani' ? p.inst : 'piano';
+  }
   function start(msg) {
     S.state = 'start';
+    if (!S.drums) choose();
     stage.hidden = false; note.textContent = '';
     d.$('.hum').dataset.s = 'start';
     say(msg || (S.drums ? 'Mach Trommelgeräusche: „bum“ wird Bassdrum, „ka“ wird Snare, „ts“ wird Hi-Hat. Klatschen und Klopfen geht auch.' : 'Summ, sing mit Text oder „da da da“, oder pfeif deine Melodie. Hoch oder tief ist egal, schiefe Töne auch.'));
     const s = x.song(), empty = isEmpty(s), bars = s.measures.map((_, i) => `<option value="${i}"${i === S.from ? ' selected' : ''}>Takt ${i + 1}</option>`).join('');
-    ctl.innerHTML = `<div class="hum-row"><div class="chips" data-set="drums"><button type="button" data-v="" aria-pressed="${!S.drums}">Melodie</button><button type="button" data-v="1" aria-pressed="${S.drums}">Schlagzeug mit dem Mund</button></div>
+    const left = ctl.querySelector('.hum-who')?.scrollLeft;
+    ctl.innerHTML = `${S.drums ? '' : `<h3 class="hum-for">Für welches Instrument?</h3>${who('for')}`}<div class="hum-row"><div class="chips" data-set="drums"><button type="button" data-v="" aria-pressed="${!S.drums}">Melodie</button><button type="button" data-v="1" aria-pressed="${S.drums}">Schlagzeug mit dem Mund</button></div>
       <div class="chips" data-set="beat"><button type="button" data-v="" aria-pressed="${!S.beat}">Einfach drauflos</button><button type="button" data-v="1" aria-pressed="${S.beat}">Mit Takt</button></div></div>
       ${S.beat ? `<div class="cols"><label class="field">Ab<select id="h-from">${bars}</select></label><label class="field">Dabei höre ich<select id="h-hear"><option value="vor"${S.hear === 'vor' ? ' selected' : ''}>nur das Vorzählen</option><option value="klick"${S.hear === 'klick' ? ' selected' : ''}>das Metronom</option>${empty ? '' : `<option value="lied"${S.hear === 'lied' ? ' selected' : ''}>mein Lied</option>`}</select></label></div><p class="note">${S.hear === 'vor' ? 'Ein Takt wird vorgezählt, dann ist es still.' : 'Am besten mit Kopfhörern. Ohne rechnet die App ihren eigenen Klang aus der Aufnahme heraus.'} Tempo: ${Math.round(M.tempoMap(s)[S.from]?.[0] || s.tempo)}.</p>` : `<p class="note">Die App findet dein Tempo selbst. ${S.drums ? '' : 'Bei gleichen Tönen hintereinander kurz absetzen, am besten mit „da“.'}</p>`}
       <button class="hum-go" type="button" data-a="rec">${ui('hum')}<span>Aufnehmen</span></button>
       <div class="btns mid"><button class="btn" type="button" data-a="file">${ui('file')}Aufnahme als Datei öffnen</button><input type="file" id="h-file" accept="audio/*,.m4a,.mp3,.wav" hidden></div>
       <p class="note mid">Deine Stimme bleibt auf diesem Gerät. Sie wird nicht gespeichert und nicht verschickt.</p>`;
+    const row = ctl.querySelector('.hum-who');
+    if (row) { if (left) row.scrollLeft = left; else { const b = row.querySelector('[aria-pressed=true]'); row.scrollLeft = b.offsetLeft - row.offsetLeft - (row.clientWidth - b.offsetWidth) / 2; } }
     tickPaint();
   }
   // ---------- Zuhören ----------
@@ -211,7 +227,7 @@ export function humDialog(x) {
     const t = now - rec.since, p = rec.pts.at(-1);
     note.textContent = !S.drums && p?.m ? M.noteName(M.midiToNote(Math.round(p.m), 'treble', 0), 'treble').replace(/-?\d+$/, '') : '';
     const deaf = t > 4 && !rec.heads.length, key = rec.key ? `Klingt nach ${sayKey(rec.key)}` : '';
-    say(deaf ? 'Ich höre dich kaum. Geh näher ans Mikrofon oder summ etwas lauter.' : t > LONGEST - 10 ? `Noch ${Math.max(0, Math.ceil(LONGEST - t))} Sekunden` : `${key ? `${key}, ` : ''}${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
+    say(deaf ? 'Ich höre dich kaum. Geh näher ans Mikrofon oder summ etwas lauter.' : t > LONGEST - 10 ? `Noch ${Math.max(0, Math.ceil(LONGEST - t))} Sekunden` : `${key ? `${key}, ` : S.drums ? '' : `Für ${M.INSTRUMENTS[S.inst].name}, `}${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
     if (t > LONGEST) finish();
   }
   function quit() { // Mikrofon aus
@@ -259,7 +275,7 @@ export function humDialog(x) {
       if (notes.length < 2) { start(S.drums ? 'Ich habe keine Schläge gehört. Geh näher ans Mikrofon und mach kurze, deutliche Geräusche.' : 'Ich habe keine Melodie gehört. Geh näher ans Mikrofon und summ jeden Ton etwas länger.'); return; }
       const s = x.song(), empty = isEmpty(s);
       Object.assign(S, { raw: { notes, key: sets[level].key || null, sync, pcm, rate }, sets, level, grid: 'auto', len: 1, tapped: !!data.tapped, move: 0, oct: 0, ts: null, fit: null, ks: null, sel: null, target: null, at: null, empty });
-      if (S.drums) S.inst = 'drums'; else if (!S.inst || S.inst === 'drums') { const p = M.partOfStaff(s, x.act()); S.inst = p && p.inst !== 'drums' ? p.inst : 'piano'; }
+      if (S.drums) S.inst = 'drums'; else choose();
       if (sync) sync.at = findZero(notes, sync.bpm, sync.zero);
       result();
     };
@@ -273,7 +289,7 @@ export function humDialog(x) {
       const was = notes[notes.length - 1];
       if (!n.gone) notes.push({ ...n, i }); else if (was && !S.drums && n.s - was.e < 0.12) was.e = n.e;
     });
-    const R = fitRhythm(notes, raw.sync ? { tempo: raw.sync.bpm, zero: raw.sync.at, grid: S.grid } : { grid: S.grid, near: s.tempo });
+    const R = fitRhythm(notes, raw.sync ? { tempo: raw.sync.bpm, zero: raw.sync.at, grid: S.grid } : { grid: S.grid, near: s.tempo, song: S.empty ? 0 : pace() });
     const ev = R.ev.map((e) => ({ t: e.t * S.len, dur: e.dur * S.len, midi: e.midi, i: notes[e.i].i }));
     const ts = S.empty ? S.ts || (raw.sync ? s.measures[0].ts : S.drums ? [4, 4] : guessTime(ev)) : here.ts, cap = (1920 * ts[0]) / ts[1], step = ts[1] === 8 ? 240 : 480;
     const auto = raw.sync || !ev.length ? 0 : S.drums ? 0 : findShift(ev, ts, 480).s, shift = (((auto + S.move * step) % cap) + cap) % cap;
@@ -286,25 +302,36 @@ export function humDialog(x) {
       else if (!raw.sync && raw.key.sure && raw.key.ks !== ks) { S.other = true; if (S.fit !== false) trans = ((tonicOf(ks) - tonicOf(raw.key.ks) + 18) % 12) - 6; }
     }
     // So hoch, wie gesungen wurde. Nur was das Instrument nicht spielen kann, rückt um Oktaven.
-    const own = S.drums || !ev.length ? 0 : singOctave(ev.map((e) => e.midi + trans), S.inst), oct = own + S.oct * 12;
+    let own = S.drums || !ev.length ? 0 : singOctave(ev.map((e) => e.midi + trans), S.inst);
+    if (two() && ev.length) own += handOctave(ev.map((e) => e.midi + trans + own), S.hand === 'l');
+    const oct = own + S.oct * 12;
     const line = ev.map((e) => ({ t: e.t + shift, dur: S.drums ? Math.min(e.dur, 480) : e.dur, m: [e.midi + trans + oct], src: e.i }));
-    return { line, ts, ks, bpm: Math.max(40, Math.min(220, Math.round(R.bpm * S.len))), grid: R.grid, trans, oct, own };
+    const bpm = Math.max(40, Math.min(220, Math.round(R.bpm * S.len))), home = S.empty && !raw.sync ? bpm : pace();
+    // Hinten an ein Lied gesummt: Ist das Tempo deutlich anders, wird ab hier so schnell gespielt wie gesummt
+    const other = !S.empty && !raw.sync && Math.abs(bpm / home - 1) > 0.12;
+    return { line, ts, ks, bpm, home, other, tempo: other && S.alone && S.pace !== false ? bpm : home, grid: R.grid, trans, oct, own };
   }
+  // Tempo des Liedes an der Stelle, an der die Melodie anfängt
+  function pace() { const s = x.song(); return Math.round(M.tempoMap(s)[Math.min(S.at ?? 0, s.measures.length - 1)]?.[0] || s.tempo); }
+  // Zwei Notenzeilen: Klavier, Orgel, Harfe
+  function two() { const def = M.INSTRUMENTS[S.inst]; return !S.drums && (S.target && S.target !== 'neu' ? M.partOfStaff(x.song(), S.target).staves.length === 2 : def.clefs.length > 1 && !def.one); }
   // Tiefe Melodie: Bassschlüssel. Eine Zeile, in der schon Noten stehen, behält ihren.
   const low = () => B.line.reduce((q, l) => q + l.m[0], 0) / (B.line.length || 1) < LOW;
   const filled = (sid) => x.song().measures.some((m) => m.ev[sid]?.some((e) => e.n.length));
   function clefFor(def) {
     if (S.drums) return 'perc';
+    if (two()) return S.hand === 'l' ? 'bass' : 'treble';
     const c = S.target === 'neu' ? def.clefs[0] : M.staffById(x.song(), S.target).clef, fest = S.target !== 'neu' && (filled(S.target) || M.partOfStaff(x.song(), S.target).staves.length > 1);
     return c === 'treble' && !fest && low() ? 'bass' : c;
   }
   function redraw(play = false) {
     B = build();
-    const def = M.INSTRUMENTS[S.inst], pv = M.newSong('Vorschau', { insts: ['violin'], bars: 1, ts: B.ts, ks: S.drums ? 0 : B.ks, tempo: S.empty ? B.bpm : x.song().tempo });
+    const def = M.INSTRUMENTS[S.inst], pv = M.newSong('Vorschau', { insts: ['violin'], bars: 1, ts: B.ts, ks: S.drums ? 0 : B.ks, tempo: B.tempo });
     // Ganz trocken und nah: nur die Melodie, ohne Raum
-    pv.parts = [M.newPart(S.inst, [clefFor(def)])]; pv.room = 'studio'; Object.assign(pv.parts[0], { rev: 0.03, dep: 0.05, vol: 0.9 });
+    const both = two() && S.hand === 'b';
+    pv.parts = [both ? M.newPart(S.inst) : M.newPart(S.inst, [clefFor(def)])]; pv.room = 'studio'; Object.assign(pv.parts[0], { rev: 0.03, dep: 0.05, vol: 0.9 });
     delete pv.measures[0].sec;
-    if (B.line.length) writeLine(pv, pv.parts[0].staves[0].id, 0, B.line);
+    if (B.line.length) { writeLine(pv, pv.parts[0].staves[0].id, 0, B.line); if (both) leftHand(pv, pv.parts[0].staves[0].id, 0, pv.measures.length - 1); }
     S.ids = new Map();
     for (const m of pv.measures) for (const e of m.ev[pv.parts[0].staves[0].id] || []) if (e.src !== undefined) S.ids.set(e.id, e.src);
     view.show(pv);
@@ -317,16 +344,16 @@ export function humDialog(x) {
   function result() {
     S.state = 'result'; d.$('.hum').dataset.s = 'result';
     stage.hidden = true;
-    const insts = M.SCORE_ORDER.filter((k) => k !== 'drums' && k !== 'timpani');
     ctl.innerHTML = `<div class="hum-sheet" tabindex="0" aria-label="Deine Melodie als Noten"></div><div class="hum-edit"></div>
       <div class="btns"><button class="btn go" type="button" data-a="play"></button><button class="btn" type="button" data-a="mine">${ui('hum')}Meine Aufnahme</button><button class="btn" type="button" data-a="again">${ui('again')}Noch mal aufnehmen</button></div>
       <div class="hum-key"></div>
-      ${S.drums ? '' : `<h3>Wer soll es spielen?</h3><div class="hum-who">${insts.map((k) => `<button type="button" data-inst="${k}" aria-pressed="${k === S.inst}">${instIcon(k)}<span>${M.INSTRUMENTS[k].name}</span></button>`).join('')}</div>`}
+      ${S.drums ? '' : `<h3>Wer soll es spielen?</h3>${who('inst')}<div class="hum-hand"></div>`}
       <div class="hum-set"></div><div class="hum-in"></div>`;
     view?.close();
     view = new Preview(d.$('.hum-sheet'), x.player, { onstate: drawPlay, onpick: (id) => { S.sel = id && S.ids.has(id) ? S.ids.get(id) : null; view.mark(S.sel === null ? null : id); drawRow(); if (S.sel !== null) hearSel(); } });
-    S.at = 0; S.target = 'neu'; B = build();
+    S.at = 0; S.target = 'neu';
     pickTarget();
+    B = build();
     redraw();
     drawSet();
     drawIn();
@@ -351,11 +378,13 @@ export function humDialog(x) {
     if (S.drums || !k) { box.innerHTML = ''; return; }
     const { name } = M.INSTRUMENTS[S.inst], far = Math.abs(B.own) / 12;
     box.innerHTML = `<label class="field">${k.sure ? 'Du singst in' : 'Vermutlich singst du in'}<select id="h-key">${M.KEYS.filter(([q]) => Math.abs(q) < 7).map(([q]) => `<option value="${q}"${q === k.ks ? ' selected' : ''}>${sayKey({ ks: q, minor: k.minor })}</option>`).join('')}</select></label>
-      <p class="note">${B.trans ? `Dein Lied steht in einer anderen Tonart. Darum klingt die Melodie hier ${Math.abs(B.trans)} ${Math.abs(B.trans) === 1 ? 'Halbton' : 'Halbtöne'} ${B.trans > 0 ? 'höher' : 'tiefer'}, dann passt sie dazu.` : B.own ? `So ${B.own > 0 ? 'tief' : 'hoch'} spielt ${name} nicht. Darum steht alles ${far === 1 ? 'eine Oktave' : `${far} Oktaven`} ${B.own > 0 ? 'höher' : 'tiefer'}.` : 'Die Noten stehen genau so hoch, wie du gesungen hast.'}</p>`;
+      <p class="note">${B.trans ? `Dein Lied steht in einer anderen Tonart. Darum klingt die Melodie hier ${Math.abs(B.trans)} ${Math.abs(B.trans) === 1 ? 'Halbton' : 'Halbtöne'} ${B.trans > 0 ? 'höher' : 'tiefer'}, dann passt sie dazu.` : B.own ? `${two() ? `Für die ${S.hand === 'l' ? 'linke' : 'rechte'} Hand ist das zu ${B.own > 0 ? 'tief' : 'hoch'}.` : `So ${B.own > 0 ? 'tief' : 'hoch'} spielt ${name} nicht.`} Darum steht alles ${far === 1 ? 'eine Oktave' : `${far} Oktaven`} ${B.own > 0 ? 'höher' : 'tiefer'}.` : 'Die Noten stehen genau so hoch, wie du gesungen hast.'}</p>`;
   }
+  const chips = (k, l, v) => `<div class="chips" data-set="${k}">${l.map(([a, t]) => `<button type="button" data-v="${a}" aria-pressed="${String(a) === String(v)}">${t}</button>`).join('')}</div>`;
   function drawSet() {
     drawKey();
-    const chips = (k, l, v) => `<div class="chips" data-set="${k}">${l.map(([a, t]) => `<button type="button" data-v="${a}" aria-pressed="${String(a) === String(v)}">${t}</button>`).join('')}</div>`;
+    const h = d.$('.hum-hand');
+    if (h) h.innerHTML = two() ? chips('hand', [['r', 'Rechte Hand (Melodie)'], ['b', 'Beide Hände'], ['l', 'Linke Hand (Bass)']], S.hand) + (S.hand === 'b' ? '<p class="note">Rechts steht genau deine Melodie. Links schreibt die App passende Begleitung dazu.</p>' : '') : '';
     d.$('.hum-set').innerHTML = `<details${S.more ? ' open' : ''}><summary>Rhythmus und Tonhöhe anpassen</summary><h3>Wie genau?</h3>${chips('grid', GRID, S.grid)}
       ${S.empty && !S.raw.sync ? `<h3>Taktart</h3>${chips('ts', ['2/4', '3/4', '4/4', '6/8'].map((t) => [t, t]), B.ts.join('/'))}` : ''}
       <div class="btns">${S.raw.sync ? '' : `<button class="btn" type="button" data-a="longer">Noten doppelt so lang</button><button class="btn" type="button" data-a="shorter">Noten halb so lang</button>`}<button class="btn" type="button" data-a="left">${ui('left')}Früher im Takt</button><button class="btn" type="button" data-a="right">${ui('right')}Später im Takt</button>${S.drums ? '' : `<button class="btn" type="button" data-a="odown">${ui('down')}Oktave tiefer</button><button class="btn" type="button" data-a="oup">${ui('up')}Oktave höher</button>`}</div>
@@ -366,7 +395,7 @@ export function humDialog(x) {
   function pickTarget() {
     const s = x.song(), act = M.partOfStaff(s, x.act()), same = s.parts.filter((p) => p.inst === S.inst), p = same.includes(act) ? act : same[0];
     S.target = p ? (p === act ? x.act() : p.staves[0].id) : 'neu';
-    if (p?.staves.length === 2 && !S.drums) S.target = p.staves[low() ? 1 : 0].id; // Klavier: tief ist die linke Hand
+    if (p?.staves.length === 2 && !S.drums) S.target = p.staves[S.hand === 'l' ? 1 : 0].id;
     pickBar();
   }
   function pickBar() {
@@ -380,25 +409,27 @@ export function humDialog(x) {
   function drawIn() {
     const s = x.song(), n = barsNeeded(s, Math.min(S.at, s.measures.length - 1), B.line.reduce((z, l) => Math.max(z, l.t + l.dur), 0)), name = M.INSTRUMENTS[S.inst].name;
     const opts = M.allStaves(s).filter((st) => (st.clef === 'perc') === S.drums).map((st) => `<option value="${st.id}"${st.id === S.target ? ' selected' : ''}>${esc(st.part.name)}${st.part.staves.length > 1 ? (st.index ? ', linke Hand' : ', rechte Hand') : ''}</option>`).join('');
-    const over = S.target !== 'neu' && s.measures.slice(S.at, S.at + n).some((m) => m.ev[S.target]?.some((e) => e.n.length));
+    const into = S.target === 'neu' ? [] : two() && S.hand === 'b' ? M.partOfStaff(s, S.target).staves.map((t) => t.id) : [S.target], over = s.measures.slice(S.at, S.at + n).some((m) => into.some((id) => m.ev[id]?.some((e) => e.n.length)));
     d.$('.hum-in').innerHTML = `<h3>Wohin damit?</h3><div class="cols"><label class="field">Stimme<select id="h-to"><option value="neu"${S.target === 'neu' ? ' selected' : ''}>Neu: ${name}</option>${opts}</select></label><label class="field">Ab<select id="h-at">${s.measures.map((_, i) => `<option value="${i}"${i === S.at ? ' selected' : ''}>Takt ${i + 1}</option>`).join('')}<option value="${s.measures.length}"${S.at === s.measures.length ? ' selected' : ''}>nach dem Ende</option></select></label></div>
       <p class="note">${S.empty && !S.raw.sync ? `Dein Lied bekommt Tempo ${B.bpm}${S.drums ? '' : `, Tonart ${sayKey({ ks: B.ks, minor: S.raw.key.minor })}`} und ${B.ts.join('/')}-Takt.` : `Das sind ${n} ${n === 1 ? 'Takt' : 'Takte'}.`}${over ? ' Die Noten, die dort schon stehen, werden ersetzt.' : ''}</p>
-      <div class="btns"><button class="btn go" type="button" data-a="in">${ui('check')}Ins Lied schreiben</button>${S.drums ? '' : `<button class="btn go brass" type="button" data-a="band">${ui('band')}Ins Lied und Begleitung dazu</button>`}</div>`;
+      ${B.other ? S.alone ? `<p class="note">Du summst mit Tempo ${B.bpm}, dein Lied hat ${B.home}.</p>${chips('pace', [[true, 'So schnell wie gesummt'], [false, `Tempo ${B.home} behalten`]], S.pace !== false)}` : `<p class="note">Dein Lied hat Tempo ${B.home}. Darum klingt die Melodie hier etwas ${B.home > B.bpm ? 'schneller' : 'langsamer'} als gesummt.</p>` : ''}
+      <div class="btns"><button class="btn go" type="button" data-a="in">${ui('check')}Ins Lied schreiben</button><button class="btn go brass" type="button" data-a="next">${ui('hum')}Ins Lied und nächstes Instrument summen</button>${S.drums ? '' : `<button class="btn" type="button" data-a="band">${ui('band')}Ins Lied und Begleitung dazu</button>`}</div>`;
   }
   function put(more) {
     view.stop();
-    const s0 = x.song(), at = S.at;
+    const s0 = x.song(), at = S.at, both = two() && S.hand === 'b';
     let sid, count;
     x.structure((s) => {
       if (S.empty && !S.raw.sync) { s.tempo = B.bpm; for (const m of s.measures) { m.ts = [...B.ts]; if (!S.drums) m.ks = B.ks; } }
       if (at >= s.measures.length) M.insertMeasures(s, s.measures.length, 1);
       if (S.alone && !S.drums) for (let i = at; i < s.measures.length; i++) s.measures[i].ks = B.ks;
+      if (B.tempo !== B.home) s.measures[at].tp = { k: 'set', bpm: B.tempo };
       if (S.target === 'neu') {
         const def = M.INSTRUMENTS[S.inst], c = view.song.parts[0].staves[0].clef, p = M.newPart(S.inst, def.clefs.length > 1 && !def.one ? undefined : [c]);
         s.parts.push(p);
         if (s0.parts.length > 3) M.sortParts(s);
         M.numberNames(s.parts);
-        sid = p.staves[p.staves.length > 1 && view.song.parts[0].staves[0].clef === 'bass' ? 1 : 0].id;
+        sid = p.staves[p.staves.length > 1 && S.hand === 'l' ? 1 : 0].id;
         // In Takten mit „Solo“ oder „Duett“ wäre die neue Stimme sonst stumm
         for (const m of s.measures) if (m.ens && m.ens.k !== 'tutti' && m.ens.p.length) m.ens.p.push(p.id);
       } else {
@@ -407,10 +438,22 @@ export function humDialog(x) {
         if (!filled(sid) && p.staves.length === 1) st.clef = view.song.parts[0].staves[0].clef;
       }
       count = writeLine(s, sid, at, B.line.map(({ src, ...l }) => l));
+      if (both) leftHand(s, sid, at, at + count - 1);
     });
+    if (more === 'next') return again(at, sid);
     d.close();
     x.goto(at, sid);
     if (more) x.band({ sid, from: at, to: at + count - 1 }); else x.toast('Deine Melodie steht im Lied. Mit „Rückgängig“ ist sie wieder weg.');
+  }
+  // Das nächste Instrument: gleicher Takt, und das Lied läuft beim Summen mit
+  function again(at, sid) {
+    const name = M.partOfStaff(x.song(), sid).name;
+    S.tape?.stop();
+    x.goto(at, sid);
+    view.close(); view = null;
+    Object.assign(S, { raw: null, drums: false, beat: true, hear: 'lied', from: at, inst: null, hand: 'r', target: null, at: null, pace: null });
+    start(`${name} steht ab Takt ${at + 1} im Lied. Such dir das nächste Instrument aus, dann summst du zu deinem Lied dazu.`);
+    d.body.scrollTop = 0;
   }
   // Eigene Aufnahme zum Vergleich
   function mine() {
@@ -443,14 +486,16 @@ export function humDialog(x) {
     const t = e.target;
     if (t.id === 'h-from') { S.from = +t.value; start(); } else if (t.id === 'h-hear') { S.hear = t.value; start(); } else if (t.id === 'h-file' && t.files[0]) openFile(t.files[0]);
     else if (t.id === 'h-key') { S.ks = +t.value; S.minor = S.raw.key.minor; S.raw.key = { ...readMelody(S.raw.notes, S.ks), minor: S.minor }; fresh(view?.playing); d.$('#h-key').focus(); }
-    else if (t.id === 'h-to') { S.target = t.value; const p = t.value !== 'neu' && M.partOfStaff(x.song(), t.value); if (p && p.inst !== S.inst) { S.inst = p.inst; d.$('.hum-who')?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inst === S.inst))); } pickBar(); fresh(); } else if (t.id === 'h-at') { S.at = +t.value; fresh(); }
+    else if (t.id === 'h-to') { S.target = t.value; const p = t.value !== 'neu' && M.partOfStaff(x.song(), t.value); if (p && p.staves.length === 2) { const left = p.staves[1].id === t.value; if (left !== (S.hand === 'l')) S.hand = left ? 'l' : 'r'; } if (p && p.inst !== S.inst) { S.inst = p.inst; d.$('.hum-who')?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inst === S.inst))); } pickBar(); fresh(); } else if (t.id === 'h-at') { S.at = +t.value; fresh(); }
   });
   ctl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const set = b.closest('[data-set]')?.dataset.set, v = b.dataset.v, a = b.dataset.a, was = view?.playing;
     if (set === 'drums' || set === 'beat') { S[set] = !!v; if (set === 'beat' && v) S.from = Math.min(x.cur().mi, x.song().measures.length - 1); start(); ctl.querySelector(`[data-set=${set}] [aria-pressed=true]`)?.focus(); return; }
-    if (set) { S[set] = set === 'ts' ? v.split('/').map(Number) : set === 'fit' ? v === 'true' : v; if (set === 'grid' || set === 'ts') S.move = 0; fresh(was); return; }
+    if (set === 'hand') { S.hand = v; if (S.target !== 'neu') S.target = M.partOfStaff(x.song(), S.target).staves[v === 'l' ? 1 : 0].id; S.oct = 0; pickBar(); fresh(true); return; }
+    if (b.dataset.for) { S.inst = b.dataset.for; ctl.querySelectorAll('[data-for]').forEach((q) => q.setAttribute('aria-pressed', String(q === b))); return; }
+    if (set) { S[set] = set === 'ts' ? v.split('/').map(Number) : set === 'fit' || set === 'pace' ? v === 'true' : v; if (set === 'grid' || set === 'ts') S.move = 0; fresh(was); return; }
     if (b.dataset.inst) { S.inst = b.dataset.inst; S.oct = 0; d.$('.hum-who').querySelectorAll('button').forEach((q) => q.setAttribute('aria-pressed', String(q === b))); pickTarget(); fresh(true); return; }
     if (b.dataset.drum) { S.raw.notes[S.sel].midi = +b.dataset.drum; fresh(); hearSel(); return; }
     switch (a) {
@@ -472,6 +517,7 @@ export function humDialog(x) {
       case 'oup': case 'odown': S.oct = Math.max(-2, Math.min(2, S.oct + (a === 'oup' ? 1 : -1))); fresh(was); break;
       case 'in': put(false); break;
       case 'band': put(true); break;
+      case 'next': put('next'); break;
       default:
     }
   });

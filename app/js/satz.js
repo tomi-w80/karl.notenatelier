@@ -157,6 +157,11 @@ export function singOctave(midis, inst) {
   for (let o = -60; o <= 60; o += 12) { let v = Math.abs(o) * 0.02 * midis.length; for (const m of midis) v += Math.max(0, lo - m - o, m + o - hi); if (v < c) { c = v; best = o; } }
   return best;
 }
+// Klavier, Orgel, Harfe: In der rechten Hand soll die Melodie im Violinschlüssel stehen, in der linken im Bassschlüssel
+export function handOctave(midis, left) {
+  const mean = midis.reduce((s, m) => s + m, 0) / (midis.length || 1);
+  return left ? Math.min(0, -12 * Math.ceil((mean - 60) / 12)) : Math.max(0, 12 * Math.ceil((57 - mean) / 12));
+}
 // Umfang einer Notenzeile. Bei zwei Händen bekommt jede ihre Hälfte.
 export function staffRange(inst, clef, two) {
   const [lo, hi] = WIDE[inst] || RANGE[inst] || [36, 96];

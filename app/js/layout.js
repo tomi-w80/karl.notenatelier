@@ -313,15 +313,24 @@ function rowMarks(row, spans, S) {
 // ---------- Ganzes Lied ----------
 // o.width: Breite in Zwischenräumen · o.min: Mindestbreite eines Takts · o.gap: Zusatzabstand
 // o.only: Menge von Stimmen (Id), sonst alle
-export function layout(song, o) {
+// was: { L, a, b } – seit dem Notensatz L haben sich nur die Takte a…b geändert. Dann wird nur neu gesetzt, was davon betroffen ist.
+export function layout(song, o, was = null) {
   const parts = o.only ? song.parts.filter((p) => o.only.has(p.id)) : song.parts, staves = allStaves(song).filter((s) => parts.includes(s.part)), secs = sections(song), systems = [];
   const spans = new Map(staves.map((st) => { const line = lineOf(song, st.id); return [st.id, { line, index: new Map(line.map((x, i) => [x.e.id, i])), slurs: pairs(line, 'sl'), pins: pairs(line, 'hp') }]; }));
   const names = o.names !== false, longName = Math.max(...parts.map((p) => p.name.length)) * 0.95 + 2.2;
   const nameW = (first) => (names ? (first ? Math.min(longName, 13, o.width * 0.22) : Math.min(5.8, o.width * 0.13)) : 1.4);
-  let prev = null;
+  let prev = null, begin = 0, done = false;
+  const old = was?.L.systems, same = old && was.L.count === song.measures.length;
+  if (old) { // eine Zeile früher anfangen: Der erste Takt kann schmaler geworden sein und jetzt dort noch hineinpassen
+    const at = old.findIndex((S) => S.measures.some((m) => m.mi === was.a)), k = Math.max(0, Math.min(at < 0 ? Infinity : at, same ? Infinity : old.length - 1, old.length - 1) - 1);
+    for (const S of old) S.groups.length = S.own;
+    systems.push(...old.slice(0, k));
+    begin = old[k].measures[0].mi; prev = song.measures[begin - 1] || null;
+  }
   secs.forEach((sec, si) => {
-    let mi = sec.start;
-    while (mi < sec.end) {
+    let mi = Math.max(sec.start, begin);
+    while (mi < sec.end && !done) {
+      if (same && mi > was.b) { const k = old.findIndex((S) => S.measures[0].mi === mi); if (k >= 0) { systems.push(...old.slice(k)); done = true; break; } }
       const first = mi === sec.start, left = nameW(first), m0 = song.measures[mi], items = [];
       const showTime = !prev || prev.ts.join() !== m0.ts.join();
       const head = 0.6 + 2.9 + 0.5 + keyWidth(m0.ks) + (showTime ? timeWidth(m0.ts) : 0);
@@ -344,8 +353,10 @@ export function layout(song, o) {
       systems.push(build(song, parts, staves, spans, items, { si, sec, first, left, head, showTime, last: mi >= sec.end, end: mi >= song.measures.length, o, natural: x }));
     }
   });
+  for (const S of systems) S.own = S.groups.length;
   ties(song, systems, staves);
-  return { systems, staves };
+  for (const S of systems) { const t = JSON.stringify(S.groups.slice(S.own)); if (t !== S.tied) { S.tied = t; S.rev = (S.rev || 0) + 1; } } // Bögen in eine Nachbarzeile
+  return { systems, staves, count: song.measures.length, o };
 }
 
 function build(song, parts, staves, spans, items, q) {

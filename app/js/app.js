@@ -33,12 +33,13 @@ let undo = [], redo = [], lastKey = null, scale = 10;
 const tool = { mode: 'select', d: 4, dot: 0, tr: 0, acc: null, rest: false };
 const player = new Player();
 const el = { scroll: $('#scroll'), paper: $('#paper'), ink: $('#ink'), card: $('#card'), hint: $('#hint'), mixer: $('#mixer'), signs: $('#signs'), lyric: $('#lyric') };
-const VERSION = '8.4';
+const VERSION = '8.5';
 let armed = null, conducting = false, hiddenParts = new Set();
 document.body.insertAdjacentHTML('beforeend', defs());
 
 // ================= Bearbeiten, Rückgängig, Speichern =================
-function edit(fn, { key = null, silent = false } = {}) {
+// live: Die Klaviatur spielt gerade. Dann wird nur der betroffene Takt gezeichnet, alles andere wartet auf eine Spielpause.
+function edit(fn, { key = null, silent = false, live = false } = {}) {
   const before = JSON.stringify(song);
   let r;
   try { r = fn(song); M.tidy(song); } catch (e) {
@@ -51,15 +52,51 @@ function edit(fn, { key = null, silent = false } = {}) {
   if (!key || key !== lastKey) { undo.push(before); if (undo.length > 120) undo.shift(); }
   lastKey = key;
   redo = [];
-  changed(silent);
+  if (live) soon(); else changed(silent);
   return r ?? true;
 }
 function changed(silent) {
+  quiet();
   song.modified = Date.now();
   if (sel && !M.find(song, sel.id)) sel = null;
   player.setSong(song);
   save();
   if (!silent) render();
+  buttons();
+}
+// ---------- Flüssig spielen: erst der Ton, dann die Noten, zuletzt Speichern und Wiedergabe ----------
+let pend = null, bars = []; // pend: Änderungen der Klaviatur, die noch nicht überall angekommen sind. bars: Takte beim letzten Zeichnen
+function soon(ids = []) {
+  if (!pend) { pend = { ids: new Set(), at: performance.now() }; $('#b-undo').disabled = false; $('#b-redo').disabled = true; }
+  ids.forEach((id) => pend.ids.add(id));
+  song.modified = Date.now();
+  dirty = true;
+  if (sel && !M.find(song, sel.id)) sel = null;
+  // Auf langsamen Geräten seltener zeichnen, damit zwischen zwei Bildern genug Zeit für die nächsten Töne bleibt
+  pend.raf ||= setTimeout(() => { if (pend) { pend.raf = 0; const t = performance.now(); drawLive(); soon.next = performance.now() + Math.min(900, (performance.now() - t) * 5); } }, Math.max(12, (soon.next || 0) - performance.now()));
+  clearTimeout(pend.timer);
+  const wait = () => { if (pend) pend.timer = setTimeout(() => (taken?.held.size ? wait() : calm()), 900); };
+  wait();
+}
+function drawLive() {
+  const now = song.measures.map((m) => JSON.stringify(m)), same = now.length === bars.length;
+  let a = 0, b = now.length - 1;
+  while (a < now.length && now[a] === bars[a]) a++;
+  if (same) while (b > a && now[b] === bars[b]) b--;
+  if (!same || a < now.length) { render({ L, a: Math.min(a, now.length - 1), b }, now); } else marks();
+  pend.ids.forEach((id) => evEls.get(id)?.forEach((g) => g.classList.add('fresh')));
+  pend.ids.clear();
+  toBar(Math.min(cur.mi, song.measures.length - 1), 'near');
+  if (performance.now() - pend.at > 4000) { pend.at = performance.now(); store.saveDraft(song); }
+}
+function quiet() { if (!pend) return null; const p = pend; clearTimeout(p.timer); clearTimeout(p.raf); pend = null; return p; }
+// Spielpause: Jetzt erfährt auch der Rest der App von den neuen Noten
+function calm() {
+  runKeys();
+  if (pend?.raf) { clearTimeout(pend.raf); drawLive(); }
+  if (!quiet()) return;
+  player.setSong(song);
+  save();
   buttons();
 }
 function step(from, to) {
@@ -95,13 +132,14 @@ async function flush(draftOk = true) {
 
 // ================= Partitur zeichnen =================
 let sysEls = [], evEls = new Map();
-function render() {
-  const draw = tool.mode === 'draw', avail = el.scroll.clientWidth - (small() ? 12 : 64);
+function render(was = null, now = null) {
+  const draw = tool.mode === 'draw', avail = was ? 0 : el.scroll.clientWidth - (small() ? 12 : 64);
   const base = draw ? (small() ? 13 : innerWidth < 900 ? 15 : 17) : small() ? 8 : 10;
-  scale = base * (store.pref('zoom') || 1);
+  if (!was) scale = base * (store.pref('zoom') || 1);
   const only = training() ? (practice.only ? new Set([practice.part]) : null) : hiddenParts.size && !conducting ? new Set(song.parts.filter((p) => !hiddenParts.has(p.id)).map((p) => p.id)) : null;
-  const set = (o) => layout(song, { ...o, only, barNumbers: false });
-  if (conducting) { // so groß, dass die ganze Partitur auf den Schirm passt
+  const set = (o) => (was ? layout(song, was.L.o, was) : layout(song, { ...o, only, barNumbers: false }));
+  bars = now || song.measures.map((m) => JSON.stringify(m));
+  if (!was && conducting) { // so groß, dass die ganze Partitur auf den Schirm passt
     const H = el.scroll.clientHeight - 24;
     scale = Math.min(small() ? 9 : 13, H / 14);
     for (let i = 0; i < 5; i++) {
@@ -110,7 +148,7 @@ function render() {
       if (tall <= H || scale <= 3) break;
       scale = Math.max(3, scale * Math.max(0.5, Math.min(0.96, (H / tall) * 0.99)));
     }
-  } else {
+  } else if (was) set(); else {
   const width = Math.max(26, avail / scale - 1.5);
   L = set({ width, min: draw ? Math.min(30, width * 0.6) : small() ? 13 : 11, maxBars: draw ? (width > 85 ? 3 : 2) : 0, gap: draw ? 3 : 0, top: 2.4, bottom: draw ? 3 : 0.5 });
   }
@@ -120,33 +158,50 @@ function render() {
   const frame = JSON.stringify([L.systems.map((s) => [s.si, s.measures.map((m) => m.mi)]), secs, song.title, song.composer, song.tempo, player.loop, song.measures.length]);
   if (render.frame !== frame) {
     render.frame = frame;
-    let html = `<div class="sheethead"><h1>${esc(song.title)}</h1>${song.composer ? `<p>${esc(song.composer)}</p>` : ''}</div>`;
+    // Jeder Eintrag ist ein Element auf dem Blatt. Was gleich bleibt, wird nicht angefasst.
+    const list = [`<div class="sheethead"><h1>${esc(song.title)}</h1>${song.composer ? `<p>${esc(song.composer)}</p>` : ''}</div>`];
     L.systems.forEach((S, k) => {
       const sec = secs[S.si];
-      if (S.first) html += `<div class="sechead"><h2><button class="secname" type="button" data-sec="${S.si}">${esc(sec.name)}${ui('edit')}</button></h2>
-        <button class="secbtn" type="button" data-loop="${S.si}" aria-pressed="${player.loop?.id === song.measures[sec.start].id}">${ui('loop')}Abschnitt wiederholen</button><button class="secbtn" type="button" data-copy="${S.si}">${ui('copy')}Abschnitt kopieren</button>${sec.tempo ? `<span class="secbtn">♩ = ${Math.round(sec.tempo)}</span>` : ''}</div>`;
-      html += `<div class="system" data-k="${k}"><div class="art"></div>${S.measures.map((m) => `<button class="barnum" type="button" data-bar="${m.mi}" aria-label="Takt ${m.mi + 1} bearbeiten">${m.mi + 1}</button>`).join('')}</div>`;
-      if (L.systems[k + 1]?.si !== S.si) html += `<div class="addrow"><button class="add" type="button" data-add="1" data-at="${sec.end}">${ui('plus')}Takt</button><button class="add" type="button" data-add="4" data-at="${sec.end}">${ui('plus')}Notenzeile (4 Takte)</button>${S.si === secs.length - 1 ? `<button class="add big" type="button" data-newsec="1">${ui('plus')}Abschnitt</button>` : ''}</div>`;
+      if (S.first) list.push(`<div class="sechead"><h2><button class="secname" type="button" data-sec="${S.si}">${esc(sec.name)}${ui('edit')}</button></h2>
+        <button class="secbtn" type="button" data-loop="${S.si}" aria-pressed="${player.loop?.id === song.measures[sec.start].id}">${ui('loop')}Abschnitt wiederholen</button><button class="secbtn" type="button" data-copy="${S.si}">${ui('copy')}Abschnitt kopieren</button>${sec.tempo ? `<span class="secbtn">♩ = ${Math.round(sec.tempo)}</span>` : ''}</div>`);
+      list.push(`<div class="system" data-k="${k}"><div class="art"></div>${S.measures.map((m) => `<button class="barnum" type="button" data-bar="${m.mi}" aria-label="Takt ${m.mi + 1} bearbeiten">${m.mi + 1}</button>`).join('')}</div>`);
+      if (L.systems[k + 1]?.si !== S.si) list.push(`<div class="addrow"><button class="add" type="button" data-add="1" data-at="${sec.end}">${ui('plus')}Takt</button><button class="add" type="button" data-add="4" data-at="${sec.end}">${ui('plus')}Notenzeile (4 Takte)</button>${S.si === secs.length - 1 ? `<button class="add big" type="button" data-newsec="1">${ui('plus')}Abschnitt</button>` : ''}</div>`);
     });
-    el.paper.innerHTML = html;
-    sysEls = [...el.paper.querySelectorAll('.system')].map((div) => ({ div, art: $('.art', div), nums: [...div.querySelectorAll('.barnum')], html: '' }));
+    const old = was && render.list?.length === el.paper.children.length ? render.list : [], n = list.length, m = old.length;
+    if (!m) el.paper.innerHTML = list.join('');
+    else {
+      let a = 0, z = 0;
+      while (a < n && a < m && list[a] === old[a]) a++;
+      while (z < n - a && z < m - a && list[n - 1 - z] === old[m - 1 - z]) z++;
+      const box = document.createElement('template');
+      box.innerHTML = list.slice(a, n - z).join('');
+      [...el.paper.children].slice(a, m - z).forEach((e) => e.remove());
+      el.paper.insertBefore(box.content, el.paper.children[a] || null);
+    }
+    render.list = list;
+    const had = new Map(sysEls.map((E) => [E.div, E]));
+    sysEls = [...el.paper.querySelectorAll('.system')].map((div) => had.get(div) || { div, art: $('.art', div), nums: [...div.querySelectorAll('.barnum')], html: '', ev: [] });
   }
   L.systems.forEach((S, k) => {
-    const E = sysEls[k], html = systemSvg(S, scale);
+    const E = sysEls[k];
+    if (was && E.S === S && E.rev === S.rev) return;
+    E.S = S; E.rev = S.rev;
+    const html = systemSvg(S, scale);
     if (E.html !== html) {
       E.html = html;
       E.art.innerHTML = html;
+      E.ev = [...E.art.querySelectorAll('.ev')].flatMap((g) => g.dataset.id.split(' ').map((id) => [id, g]));
       E.div.style.height = `${S.h * scale}px`;
       E.div.style.containIntrinsicSize = `auto ${S.h * scale}px`;
       S.measures.forEach((m, i) => { E.nums[i].style.left = `${(m.x + 0.1) * scale}px`; E.nums[i].style.top = `${S.numY * scale - 4}px`; });
     }
   });
   evEls = new Map();
-  for (const g of el.paper.querySelectorAll('.ev')) for (const id of g.dataset.id.split(' ')) { const a = evEls.get(id); if (a) a.push(g); else evEls.set(id, [g]); }
+  for (const E of sysEls) for (const [id, g] of E.ev) { const a = evEls.get(id); if (a) a.push(g); else evEls.set(id, [g]); }
   tint();
   marks();
   showHead();
-  drawInk();
+  if (!was || draw) drawInk();
   placeLyric();
 }
 
@@ -1289,6 +1344,7 @@ function keyDialog(mi) {
 // ================= Wiedergabe =================
 let raf = 0, onIds = [], follow = 0;
 async function play(from) {
+  calm();
   try {
     await player.wake();
     if (!hasSounds()) toast('Instrumente werden geladen …');
@@ -1427,6 +1483,8 @@ async function firstNote() {
 // Eigene Stimme farbig, die anderen blasser, geübte Takte hinterlegt
 function tint() {
   const on = training(), mine = new Set();
+  if (!on && !tint.was) return;
+  tint.was = on;
   if (on) for (const st of myPart()?.staves || []) for (const m of song.measures) for (const e of m.ev[st.id] || []) { mine.add(e.id); mine.add(`~${e.id}`); }
   for (const g of el.paper.querySelectorAll('.ev')) g.classList.toggle('mine', on && g.dataset.id.split(' ').some((id) => mine.has(id)));
   el.paper.querySelectorAll('.place').forEach((d) => d.remove());
@@ -1451,11 +1509,10 @@ const takenOk = () => taken && lastKey === taken.key && cur === taken.cur;
 function take(val) {
   const g = taken;
   g.val = val;
-  const r = edit((s) => Spiel.enter(s, g.was, val, g.notes), { key: g.key });
+  const r = edit((s) => Spiel.enter(s, g.was, val, g.notes), { key: g.key, live: true });
   if (!r?.ids) { clearTimeout(g.timer); return false; }
   cur = g.cur = r.cur;
-  marks();
-  fresh(r.ids);
+  soon(r.ids);
   keys.live(M.DUR_NAME[val[0]] + (val[1] ? ' mit Punkt' : ''));
   return true;
 }
@@ -1464,9 +1521,9 @@ function grow() {
   if (lim === Infinity) return;
   g.timer = setTimeout(() => { if (taken !== g || !takenOk() || !g.held.size) return; if (take(Spiel.valueOf(lim))) grow(); }, (lim - q) * g.beat + 4);
 }
-function playNote(sid, note, h, t) {
+function playNote(sid, note, h, t, slide) { // slide: über die Tasten gewischt, das ist nie ein Akkord
   const drum = clefOf(sid) === 'perc';
-  if (takenOk() && taken.was.cur.sid === sid && t - taken.t0 <= Spiel.CHORD_MS) {
+  if (!slide && takenOk() && taken.was.cur.sid === sid && t - taken.t0 <= Spiel.CHORD_MS) {
     if (!taken.notes.some((n) => n.s === note.s && n.a === note.a)) { taken.notes = [...taken.notes.filter((n) => n.s !== note.s), note]; take(taken.val); }
   } else {
     endTaken(t);
@@ -1488,29 +1545,39 @@ function endTaken(t) {
   }
   taken = null;
 }
+// Was die Klaviatur schreibt, kommt erst nach dem Ton an die Reihe: Beim schnellen Spielen soll nichts stocken
+let jobs = [];
+const channel = new MessageChannel();
+channel.port1.onmessage = () => runKeys();
+function runKeys() { const l = jobs; jobs = []; for (const j of l) j(); }
+function laterKeys(job) { if (jobs.push(job) === 1) setTimeout(() => channel.port2.postMessage(0), 0); }
 const keys = new Keys($('#keys'), {
   state: () => { const p = partOf(actPart) || song.parts[0], i = p.staves.findIndex((s) => s.id === actPart); return { drum: p.inst === 'drums', d: tool.d, value: M.DUR_NAME[tool.d] + (tool.dot ? ' mit Punkt' : ''), target: `${p.name}${p.staves.length > 1 ? (i ? ', linke Hand' : ', rechte Hand') : ''}` }; },
-  down(midi, rec, t) {
+  down(midi, rec, t, slide) {
     const sid = actPart, p = partOf(sid), clef = clefOf(sid), h = { v: null, up: false };
     player.note(p, midi, Infinity).then((v) => { h.v = v; if (h.up) v?.stop(player.ctx.currentTime); }).catch(soundFail);
-    if (!rec) return h;
+    if (rec) laterKeys(() => this.write(sid, clef, midi, h, t, slide));
+    return h;
+  },
+  write(sid, clef, midi, h, t, slide) {
+    if (!M.staffById(song, sid)) return;
     const note = clef === 'perc' ? { s: M.DRUMS.find((d) => d.midi === midi).step, a: 0 } : M.midiToNote(midi, clef, song.measures[Math.min(cur.mi, song.measures.length - 1)].ks);
     if (cur.sid !== sid) cur = { mi: cur.mi, sid, idx: (song.measures[cur.mi].ev[sid] || []).length };
-    if (keys.play && !keys.chord) { sel = null; playNote(sid, note, h, t); toBar(Math.min(cur.mi, song.measures.length - 1), 'near'); return h; }
-    if (group && group.sid === sid && group.ids.every((id) => M.find(song, id))) edit((s) => { group.ids.forEach((id) => { const e = M.find(s, id).e, n = { ...note }; if (e.n.some((x) => x.t)) n.t = true; M.addToChord(e, n); }); }, { key: group.key });
+    if (keys.play && !keys.chord) { sel = null; playNote(sid, note, h, t, slide); return; }
+    if (group && group.sid === sid && group.ids.every((id) => M.find(song, id))) edit((s) => { group.ids.forEach((id) => { const e = M.find(s, id).e, n = { ...note }; if (e.n.some((x) => x.t)) n.t = true; M.addToChord(e, n); }); }, { key: group.key, live: true });
     else {
-      const key = 'key' + Date.now(), r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [note], tool.tr), { key });
+      const key = 'key' + Date.now(), r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [note], tool.tr), { key, live: true });
       if (r?.ids) { group = { ids: r.ids, sid, key }; cur = r.cur; }
     }
     sel = null;
-    marks();
-    toBar(Math.min(cur.mi, song.measures.length - 1), 'near');
-    if (group) fresh(group.ids);
-    return h;
+    soon(group?.ids);
   },
   up(h, all, t) {
     h.up = true;
     h.v?.stop(player.ctx.currentTime);
+    laterKeys(() => this.ended(h, all, t));
+  },
+  ended(h, all, t) {
     if (all && !keys.chord) group = null;
     const g = h.g;
     if (!g || g !== taken) return;
@@ -1522,10 +1589,11 @@ const keys = new Keys($('#keys'), {
     if (!g.drum && takenOk() && String(val) !== String(g.val)) take(val);
     setTimeout(() => { if (taken === g || !taken) keys.live(''); }, 900);
   },
-  chord() { group = null; endTaken(); },
-  length(on) { group = null; endTaken(); store.pref('spiel', on); },
-  rest() { group = null; endTaken(); const r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [])); if (r?.cur) cur = r.cur; sel = null; marks(); },
+  chord() { runKeys(); group = null; endTaken(); },
+  length(on) { runKeys(); group = null; endTaken(); store.pref('spiel', on); },
+  rest() { calm(); group = null; endTaken(); const r = edit((s) => M.stepEnter(s, cur, tool.d, tool.dot, [])); if (r?.cur) cur = r.cur; sel = null; marks(); },
   back() {
+    calm();
     group = null;
     endTaken();
     let { mi, idx } = cur;
@@ -1743,7 +1811,7 @@ function help() {
 }
 
 function news() {
-  dialog('Neu in Version 8', '<p>Deine Lieder sind alle noch da, und alles von vorher geht noch.</p><ul><li>Neu in 8.4, Kopieren in den Bassschlüssel: Aus einem C wird wieder ein C, nur tiefer. Die Noten stehen jetzt richtig in den Bass-Linien statt hoch darüber</li><li>Neu in 8.3, Fotos vom Chorblatt: Zeilen mit viel Liedtext dazwischen bleiben zusammen, und Wiederholungen mit 1. und 2. Schluss liest die App auch</li><li>Neu in 8.2, Klammern auf Fotos: Stehen Melodie und Bass unter einer Klammer, klingen sie zusammen. Unter „Was klingt zusammen?“ kannst du es auch selbst wählen</li><li>Neu in 8.1, Takte kopieren: Tippe oben auf „Kopieren“, dann auf einen Takt, und zieh ihn auf andere Instrumente. Alle bekommen dieselben Noten</li><li>Noten fotografieren: Tippe unten auf die Kamera und fotografiere ein gedrucktes Notenblatt. Die App liest Töne, Pausen, Vorzeichen und Taktart und schreibt sie als echte Noten auf</li><li>Bild einfügen: Du kannst auch ein Bild oder einen Screenshot mit Noten kopieren und einfügen, am Computer mit Strg+V</li><li>Vergleichen: Die App zeigt dir zu jedem Takt das Stück Foto dazu und sagt, wo sie unsicher ist</li></ul><h3>Aus Version 7</h3><ul><li>Summen: Du summst, singst oder pfeifst eine Melodie, und die App schreibt die Noten. Danach spielt sie jedes Instrument, das du willst</li><li>Schlagzeug mit dem Mund: Aus „bum ts ka ts“ wird ein Trommelrhythmus</li><li>Begleitung: Die App schreibt zu deiner Melodie Klavier, eine Band oder ein ganzes Orchester. Akkorde kannst du tauschen</li><li>Stimmsatz: Aus einer Melodie werden vier Stimmen für Chor, Streicher, Blech oder Holzbläser</li><li>Triolen: drei Noten auf einen Schlag, neben dem Punkt in der Werkzeugleiste</li><li>Neu in 7.3: Zwischentöne beim Rutschen von Ton zu Ton werden strenger weggelassen. Und du kannst beim Summen mittippen: ein Tipp, eine Note</li><li>Neu in 7.2: Das Summen liest deine ganze Melodie auf einmal. Gehst du hoch, gehen auch die Noten hoch, und schiefe Töne landen öfter richtig. Du kannst auch mit Text singen, siehst gleich deine Tonart, und tiefe Stimmen stehen im Bassschlüssel</li><li>Neu in 7.1: Das Summen schreibt nur noch, was du wirklich summst. Hineinrutschen, Wackeln und das Metronom aus dem Lautsprecher werden keine Noten mehr. Passt es noch nicht, tippe unter den Noten auf „Weniger“ oder „Mehr“</li></ul><h3>Aus Version 6</h3><ul><li>Neues Beispiellied „Der Ausstieg“: Karl hat es selbst komponiert. Du findest es unter „Meine Lieder“</li><li>Laute Stellen: Der Ton bricht nicht mehr ab, wenn viele Instrumente laut und schnell spielen, und übersteuert nicht mehr</li><li>Übemodus: „Üben“ (die Zielscheibe unten) macht deine Stimme lauter und blau, spielt langsamer, wiederholt schwere Stellen, gibt den Anfangston und zählt vor</li><li>Höher oder tiefer: „Tonhöhe“ in der Instrumentenliste schiebt das ganze Lied und zeigt, ob es für den Chor noch gut zu singen ist</li><li>Bühne: Instrumente verdecken sich nicht mehr</li></ul><h3>Aus Version 5</h3><ul><li>„Klare Stimmen“. Sopran, Alt, Tenor und Bass singen deinen Text nah, fast ohne Hall und viel verständlicher. Einen großen Chor wählst du weiter unter „Chor“</li><li>„Abschnitt kopieren“ macht aus Refrain 1 mit einem Tipp Refrain 2, samt Liedtext und Zeichen</li><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
+  dialog('Neu in Version 8', '<p>Deine Lieder sind alle noch da, und alles von vorher geht noch.</p><ul><li>Neu in 8.5, Klaviatur: Auch beim Mitschreiben klingt jeder Ton sofort, egal wie schnell du spielst. Du kannst jetzt auch über die Tasten wischen</li><li>Neu in 8.5, Summen für jedes Instrument: Wähle zuerst, wer spielen soll, und summ dann ein Instrument nach dem anderen zu deinem Lied dazu. Beim Klavier gibt es rechte Hand, linke Hand oder beide. Schnelle Töne werden schnelle Noten, lange Töne lange</li><li>Neu in 8.4, Kopieren in den Bassschlüssel: Aus einem C wird wieder ein C, nur tiefer. Die Noten stehen jetzt richtig in den Bass-Linien statt hoch darüber</li><li>Neu in 8.3, Fotos vom Chorblatt: Zeilen mit viel Liedtext dazwischen bleiben zusammen, und Wiederholungen mit 1. und 2. Schluss liest die App auch</li><li>Neu in 8.2, Klammern auf Fotos: Stehen Melodie und Bass unter einer Klammer, klingen sie zusammen. Unter „Was klingt zusammen?“ kannst du es auch selbst wählen</li><li>Neu in 8.1, Takte kopieren: Tippe oben auf „Kopieren“, dann auf einen Takt, und zieh ihn auf andere Instrumente. Alle bekommen dieselben Noten</li><li>Noten fotografieren: Tippe unten auf die Kamera und fotografiere ein gedrucktes Notenblatt. Die App liest Töne, Pausen, Vorzeichen und Taktart und schreibt sie als echte Noten auf</li><li>Bild einfügen: Du kannst auch ein Bild oder einen Screenshot mit Noten kopieren und einfügen, am Computer mit Strg+V</li><li>Vergleichen: Die App zeigt dir zu jedem Takt das Stück Foto dazu und sagt, wo sie unsicher ist</li></ul><h3>Aus Version 7</h3><ul><li>Summen: Du summst, singst oder pfeifst eine Melodie, und die App schreibt die Noten. Danach spielt sie jedes Instrument, das du willst</li><li>Schlagzeug mit dem Mund: Aus „bum ts ka ts“ wird ein Trommelrhythmus</li><li>Begleitung: Die App schreibt zu deiner Melodie Klavier, eine Band oder ein ganzes Orchester. Akkorde kannst du tauschen</li><li>Stimmsatz: Aus einer Melodie werden vier Stimmen für Chor, Streicher, Blech oder Holzbläser</li><li>Triolen: drei Noten auf einen Schlag, neben dem Punkt in der Werkzeugleiste</li><li>Neu in 7.3: Zwischentöne beim Rutschen von Ton zu Ton werden strenger weggelassen. Und du kannst beim Summen mittippen: ein Tipp, eine Note</li><li>Neu in 7.2: Das Summen liest deine ganze Melodie auf einmal. Gehst du hoch, gehen auch die Noten hoch, und schiefe Töne landen öfter richtig. Du kannst auch mit Text singen, siehst gleich deine Tonart, und tiefe Stimmen stehen im Bassschlüssel</li><li>Neu in 7.1: Das Summen schreibt nur noch, was du wirklich summst. Hineinrutschen, Wackeln und das Metronom aus dem Lautsprecher werden keine Noten mehr. Passt es noch nicht, tippe unter den Noten auf „Weniger“ oder „Mehr“</li></ul><h3>Aus Version 6</h3><ul><li>Neues Beispiellied „Der Ausstieg“: Karl hat es selbst komponiert. Du findest es unter „Meine Lieder“</li><li>Laute Stellen: Der Ton bricht nicht mehr ab, wenn viele Instrumente laut und schnell spielen, und übersteuert nicht mehr</li><li>Übemodus: „Üben“ (die Zielscheibe unten) macht deine Stimme lauter und blau, spielt langsamer, wiederholt schwere Stellen, gibt den Anfangston und zählt vor</li><li>Höher oder tiefer: „Tonhöhe“ in der Instrumentenliste schiebt das ganze Lied und zeigt, ob es für den Chor noch gut zu singen ist</li><li>Bühne: Instrumente verdecken sich nicht mehr</li></ul><h3>Aus Version 5</h3><ul><li>„Klare Stimmen“. Sopran, Alt, Tenor und Bass singen deinen Text nah, fast ohne Hall und viel verständlicher. Einen großen Chor wählst du weiter unter „Chor“</li><li>„Abschnitt kopieren“ macht aus Refrain 1 mit einem Tipp Refrain 2, samt Liedtext und Zeichen</li><li>Neues Rocklied „Lauter als der Regen“: Alle Beispiellieder stehen jetzt unter „Meine Lieder“</li><li>Neuer Chor aus 20 echten Stimmen: jede Person mit eigenem Vibrato und eigenem Einsatz, 4 bis 100 Sänger</li><li>Konzertchor, Kirchenchor, Kinderchor, Jugendchor, Frauenchor und Männerchor, auf Ah, Oh, Uh oder mit Liedtext</li><li>Alle Instrumente neu aufgenommen: leise und laute Töne klingen wirklich verschieden, Bläser atmen, Streicher wechseln den Bogen</li><li>Bühne: Stelle Klavier, Chor und alle anderen hin, wo du willst, im Konzertsaal, Opernhaus, Tonstudio, in Kirche oder Kathedrale</li><li>Tempowechsel, Pizzicato, Tremolo, Dämpfer und Tenuto</li><li>Neues Mischpult mit Pegelanzeige, Bässen und Höhen</li><li>Ein Dirigent schlägt den Takt und gibt Einsätze</li><li>Export als MP3 und MusicXML</li></ul>', { cls: 'small' });
 }
 
 // ================= Tastatur =================
@@ -1805,7 +1873,8 @@ function wire() {
   $('#r-pos').addEventListener('input', (e) => { const to = +e.target.value; if (player.playing) { clearTimeout(wire.t); wire.t = setTimeout(() => player.seek(to), 60); } else { player.tick = to; showHead(); toBar(player.C.order[player.C.stepAt(to)], 'near'); } });
   const ro = new ResizeObserver(() => { if (song && (ro.w !== el.scroll.clientWidth || conducting)) { ro.w = el.scroll.clientWidth; render(); if (conducting) { follow = -1; showHead(); } } else { drawInk(); seeLyric(); } });
   ro.observe(el.scroll);
-  const bye = () => { store.saveDraft(song); flush(); };
+  const bye = () => { calm(); store.saveDraft(song); flush(); };
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, (e) => { if (!e.target.closest?.('#keys')) calm(); }, { capture: true });
   addEventListener('pagehide', bye);
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden) return bye();

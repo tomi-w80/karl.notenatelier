@@ -10,11 +10,11 @@ await newSong(p,'Tief');await p.click('#b-hum');await p.click('[data-a=rec]');co
 ok(await p.waitForFunction(()=>/Klingt nach G-Dur/.test(document.querySelector('.hum-say').textContent),null,{timeout:17000}).then(()=>true,()=>false),'Tonart steht schon beim Singen da');
 await W(Math.max(0,20200-(Date.now()-t0)));await p.click('[data-a=done]');await p.waitForSelector('.hum-sheet',{timeout:20000});await W(300);
 ok(await p.inputValue('#h-key')==='1','G-Dur erkannt',await p.inputValue('#h-key'));
-ok(/genau so hoch/.test(await p.textContent('.hum-key p')),'Klavier spielt in der gesungenen Lage');
+ok(/rechte Hand/.test(await p.textContent('.hum-key p')),'Klavier: Melodie rückt in die rechte Hand und sagt es',await p.textContent('.hum-key p'));
 await p.click('[data-inst=violin]');await W(300);ok(/spielt Violine nicht/.test(await p.textContent('.hum-key p')),'Violine rückt nach oben und sagt es',await p.textContent('.hum-key p'));
 await p.click('[data-inst=cello]');await W(200);ok(/genau so hoch/.test(await p.textContent('.hum-key p')),'Cello bleibt in der gesungenen Lage');
 await p.selectOption('#h-key','2');await W(200);ok(/D-Dur/.test(await p.textContent('.hum-in')),'Tonart von Hand geändert');await p.selectOption('#h-key','1');await W(200);
-await p.click('[data-inst=piano]');await W(200);await p.click('[data-a=in]');await W(500);
+await p.click('[data-inst=piano]');await W(200);await p.click('[data-set=hand] [data-v=l]');await W(200);ok(/genau so hoch/.test(await p.textContent('.hum-key p')),'linke Hand: gesungene Lage');await p.click('[data-a=in]');await W(500);
 ok(await linie(0,1)===soll,'linke Hand, Bassschlüssel, richtige Töne',await linie(0,1));ok(await linie(0,0)==='','rechte Hand bleibt leer');
 ok(await S(()=>atelier.song.measures.every(m=>m.ks===1)),'Lied steht in G-Dur');
 // Mittippen: so viele Noten wie Tipps, hier nur bei jedem zweiten Ton

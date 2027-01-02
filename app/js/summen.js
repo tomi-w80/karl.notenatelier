@@ -287,10 +287,10 @@ export function findTapped(T, taps, { fast = false } = {}) {
 }
 const REACH = 9; // so viele Hundertstel um eine Stelle herum zählen für einen neuen Ansatz
 // Preise, abgestimmt an echten Aufnahmen und künstlichen Summern: base für jeden Ton, gain zurück bei hörbarem Ansatz (Lautstärke fällt um dipFrom … dipTo dB),
-// short für sehr kurze Töne. head und tail: Hundertstel am Anfang und Ende, die nur mit edge zählen. tol: so viel darf die Stimme wackeln.
+// short für sehr kurze Töne; setzt ein kurzer Ton vorne und hinten deutlich neu an (schnelles „la la la“), fällt crisp davon weg. head und tail: Hundertstel am Anfang und Ende, die nur mit edge zählen. tol: so viel darf die Stimme wackeln.
 // glide: Aufschlag, wenn die Stimme ohne neuen Ansatz nur weitergleitet und nirgends wenigstens still Hundertstel stehen bleibt
 // pass: Aufschlag für Zwischentöne, also Töne ohne eigenen Ansatz, die kürzer als need Hundertstel gehalten werden. wob: weniger als so viele Halbtöne ist nur Wackeln
-const C = { base: 10, gain: 5, gapHit: 0.35, dipFrom: 1.5, dipTo: 4.5, short: 9, edge: 0.22, head: 24, tail: 16, tol: 0.35, glide: 8, still: 6, pass: 14, need: 18, wob: 0.9 };
+const C = { base: 10, gain: 5, gapHit: 0.35, dipFrom: 1.5, dipTo: 4.5, short: 9, edge: 0.22, head: 24, tail: 16, tol: 0.35, glide: 8, still: 6, pass: 14, need: 18, wob: 0.9, crisp: 0.9 };
 // Ein Bogen → Töne. Gesucht ist die Aufteilung, die am wenigsten kostet: Jeder zusätzliche Ton kostet, außer er setzt hörbar neu an.
 // Anfang und Ende eines Tons zählen kaum mit, denn dort rutscht jede Stimme hinein und heraus.
 function arc(sm, dip, a, b, more) {
@@ -312,12 +312,13 @@ function arc(sm, dip, a, b, more) {
     for (let k = (g ? g.z : i) - 3; k <= i + 3; k++) d = Math.max(d, dip[k] || 0);
     return Math.max(g ? Math.min(1, C.gapHit + g.n * 0.08) : 0, Math.max(0, Math.min(1, (d - C.dipFrom) / (C.dipTo - C.dipFrom))));
   });
+  const sharp = (i) => (!i || i === N - 1 ? 1 : Math.max(0, 2 * hits[i] - 1)); // wie deutlich ist diese Trennstelle?
   const lead = Array.from({ length: N }, () => []);
   for (let j = 1; j < N; j++) for (let i = j - 1; i >= 0 && cuts[j] - cuts[i] < 900; i--) {
     const z = gap.get(cuts[j])?.z ?? cuts[j], q = fitTone(sm, cuts[i], z);
     let own = q.cost;
     const len = z - cuts[i];
-    if (len < 18) own += C.short * more ** 0.5 * Math.min(1.6, (18 - len) / 8);
+    if (len < 18) own += C.short * more ** 0.5 * Math.min(1.6, (18 - len) / 8) * (1 - C.crisp * sharp(i) * sharp(j));
     for (const p of i ? lead[i] : [null]) {
       let c = own;
       if (p) {
@@ -495,7 +496,7 @@ function quantise(on, beat, grid, hard) {
 }
 // Welches Tempo passt? Der Takt ist frei gesummt, also alles zwischen 55 und 170 versuchen.
 // grid 'auto' sucht auch die Feinheit aus: lieber einfache Notenwerte, außer die Töne passen klar besser auf Triolen oder Sechzehntel.
-const AUTO = [['normal', 0], ['triolen', 0.2], ['fein', 0.2]];
+const AUTO = [['normal', 0], ['triolen', 0.3], ['fein', 0.2]];
 export function findTempo(on, near = 0, grid = 'auto') {
   if (on.length < 3) return { bpm: near || 100, grid: grid === 'auto' ? 'normal' : grid };
   const rel = on.map((t) => t - on[0]), all = [];
@@ -505,7 +506,7 @@ export function findTempo(on, near = 0, grid = 'auto') {
   return all.sort((a, b) => a.cost - b.cost)[0];
 }
 // Töne → Ereignisse in Ticks. tempo: feste Zählzeit (mit Metronom, dann ist zero der erste Schlag), sonst wird es gesucht.
-export function fitRhythm(notes, { tempo = 0, zero = 0, grid = 'auto', near = 0 } = {}) {
+export function fitRhythm(notes, { tempo = 0, zero = 0, grid = 'auto', near = 0, song = 0 } = {}) {
   if (!notes.length) return { bpm: tempo || near || 100, ev: [], grid: 'normal' };
   const hard = !!tempo, start = hard ? zero : notes[0].s, on = notes.map((q) => q.s - start);
   let bpm = tempo;
@@ -532,7 +533,11 @@ export function fitRhythm(notes, { tempo = 0, zero = 0, grid = 'auto', near = 0 
     }
     ev.push({ t, dur, midi: q.midi, i });
   });
-  return { bpm, ev, cost: R.cost, grid };
+  // song: Das Lied hat schon ein Tempo. Achtel bei 180 sind dann Sechzehntel bei 90, so klingt schnell Gesummtes auch im Lied schnell.
+  let f = song && !hard ? 2 ** Math.round(Math.log2(song / bpm)) : 1;
+  if (f < 1 && grid === 'triolen') f = 1;
+  if (f !== 1) for (const e of ev) { e.t *= f; e.dur *= f; }
+  return { bpm: bpm * f, ev, cost: R.cost, grid };
 }
 
 // Mit Metronom gesummt: Mikrofon und Lautsprecher brauchen je nach Gerät unterschiedlich lange. Gesucht ist die Verzögerung, bei der alles am besten auf den Schlag passt.
