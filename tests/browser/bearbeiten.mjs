@@ -36,7 +36,7 @@ await p.click('#b-title');await p.click('dialog [data-a=key]');await p.selectOpt
 await p.click('[data-bar="1"]');await p.waitForSelector('dialog');await p.keyboard.press('Escape');
 // Klaviatur
 await p.evaluate(()=>{document.querySelector('#scroll').scrollTop=0});await p.click('[data-mode=select]');await tap(2,2,3,2);await p.click('#b-keys');await p.waitForTimeout(100);await p.click('[data-d="4"]');
-const key=m=>p.click(`#bed .wk[data-m="${m}"]`,{position:{x:15,y:140}});
+const key=async m=>{await p.click(`#bed .wk[data-m="${m}"]`,{position:{x:15,y:140}});await p.waitForTimeout(60)};
 ok(/wie gespielt/.test(await p.textContent('#k-len')),'Klaviatur schreibt anfangs wie gespielt');await p.click('#k-len');ok(/Viertel/.test(await p.textContent('#k-len')),'Fester Notenwert');
 const o0=await p.textContent('.kbar');await key(72);await key(76);ok(await J(2,2)==='["4:35","4:37"]','Tasten → Noten',await J(2,2));await p.click('#k-chord');await key(72);await key(76);await key(79);ok(/"4:35\+37\+39"/.test(await J(2,2)),'Akkord über Tasten',await J(2,2));await p.click('#k-chord');
 await p.click('#k-up');ok(await p.textContent('.kbar')!==o0,'Oktave höher');await p.click('#k-rest');await p.click('#k-back');await p.click('#k-rec');const q=await J(2,2);await key(84);ok(q===await J(2,2),'Nur spielen, nichts eintragen');

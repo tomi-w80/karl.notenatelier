@@ -249,6 +249,13 @@ export function accompany(song, sid, from, to, styleId, H, volume = 1) {
   return used;
 }
 
+// Linke Hand zur Melodie in der rechten: nur die zweite Zeile desselben Instruments
+export function leftHand(song, sid, from, to) {
+  const { inst, staves } = M.partOfStaff(song, sid), [, low] = play(inst === 'organ' ? 'schlag' : 'wiege', inst, harmonize(song, sid, from, to), readLine(song, sid, from, to), to - from + 1);
+  for (const x of low) x.m = x.m.map((m) => (m > 60 ? m - 12 : m)); // nicht in die Melodie hineingreifen
+  writeLine(song, staves[1].id, from, low, to - from + 1);
+}
+
 // ---------- Mehrstimmiger Satz ----------
 export const GROUPS = {
   chor: { name: 'Chor', text: 'Sopran, Alt, Tenor, Bass', insts: ['soprano', 'alto', 'tenor', 'basso'], icon: 'soprano' },

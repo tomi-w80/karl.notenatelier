@@ -26,6 +26,7 @@ const probe = (() => {
 })();
 const { birdSong, choirSong, demoSong, rockSong } = await load('demo.js');
 const { layout } = await load('layout.js');
+const { systemSvg } = await load('svg.js');
 const { songMidi } = await load('midi.js');
 const { songXml } = await load('musicxml.js');
 const { songPdf } = await load('pdf.js');
@@ -658,6 +659,41 @@ await test('Summen: beim Mithören in Stücken kommt dasselbe heraus', () => {
   assert.deepEqual([...teil], [...ganz.subarray(5000, 9000)]);
   let T; for (let a = 7001; a < x.length + 7001; a += 7001) T = Summ.listen(x.subarray(0, a), T);
   assert.deepEqual(Summ.findNotes(Summ.trace(T)).notes, Summ.findNotes(Summ.track(x)).notes);
+});
+await test('Schnelles „la la la“: kein Ton geht verloren, lange Töne bleiben ganz', () => {
+  for (const seed of [1, 2, 3]) {
+    const lied = '67 .25 67 .25 67 .25 67 .25 69 .5 71 .5 72 2 67 .25 67 .25 67 .25 67 .25 69 .5 71 .5 72 2', { x, ref } = summ(lied, { bpm: 92, art: 'la', seed }), N = Summ.findNotes(Summ.track(x)).notes;
+    assert.equal(N.length, ref.length);
+    const R = Summ.fitRhythm(N, { song: 92 }); // im Lied: gleiche Werte wie gesummt, nicht doppelt so lang
+    assert.ok(Math.abs(R.bpm - 92) < 6, String(R.bpm));
+    assert.deepEqual(R.ev.slice(0, -1).map((e) => e.dur), ref.slice(0, -1).map((r, i) => (ref[i + 1].b - r.b) * 480));
+  }
+});
+await test('Zwei Hände: Melodie rechts, Bass links, Begleitung bleibt unter der Melodie', () => {
+  assert.equal(Satz.handOctave([48, 50, 52], false), 12); assert.equal(Satz.handOctave([64, 67], false), 0);
+  assert.equal(Satz.handOctave([48, 50], true), 0); assert.equal(Satz.handOctave([64, 67], true), -12);
+  const s = M.newSong('Hände', { insts: ['piano'], bars: 4 }), [r, l] = s.parts[0].staves.map((q) => q.id), mel = [60, 64, 67, 64, 65, 69, 67, 65, 64, 62, 60].map((m, i) => ({ t: i * 480, dur: 480, m: [m] }));
+  Satz.writeLine(s, r, 0, mel); const vorher = JSON.stringify(s.measures.map((m) => m.ev[r]));
+  Harm.leftHand(s, r, 0, 3);
+  assert.equal(JSON.stringify(s.measures.map((m) => m.ev[r])), vorher);
+  const links = Satz.readLine(s, l, 0, 3);
+  assert.ok(links.length > 10 && links.every((x) => Math.max(...x.m) <= 60));
+});
+await test('Notensatz: Nur die geänderten Takte neu setzen ergibt dasselbe Blatt', () => {
+  const blatt = (L) => L.systems.map((S) => systemSvg(S, 10).replace(/(ghost[^>]*data-id=")[^"]*/g, '$1')).join('|'), o = { width: 60, min: 11, top: 2.4, bottom: 0.5, barNumbers: false };
+  const s = M.newSong('Zeilen', { insts: ['piano', 'flute'], bars: 24 }), sid = s.parts[1].staves[0].id;
+  let L = layout(s, o), alt = s.measures.map((m) => JSON.stringify(m)), cur = { mi: 9, sid, idx: 0 };
+  for (let i = 0; i < 40; i++) {
+    if (i === 25) cur = { mi: 23, sid, idx: 0 }; // am Ende wachsen Takte an
+    cur = Spiel.enter(s, Spiel.remember(s, cur), [[16, 0], [8, 0], [4, 1], [1, 0]][i % 4], [{ s: 30 + (i % 9), a: 0 }]).cur;
+    M.tidy(s);
+    const neu = s.measures.map((m) => JSON.stringify(m)), gleich = neu.length === alt.length;
+    let a = neu.findIndex((m, k) => m !== alt[k]), b = neu.length - 1;
+    if (gleich) while (b > a && neu[b] === alt[b]) b--;
+    L = layout(s, L.o, { L, a, b }); alt = neu;
+    assert.equal(blatt(L), blatt(layout(s, o)), `Schritt ${i}`);
+  }
+  assert.ok(s.measures.length > 24);
 });
 await test('Gesummtes bleibt in der gesungenen Lage, wenn das Instrument dort hinkommt', () => {
   assert.equal(Satz.singOctave([43, 47, 50], 'piano'), 0);
